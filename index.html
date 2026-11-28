@@ -461,6 +461,7 @@ const App={
     this.enable(true);
     this.setStat('Verbunden: '+this.link.name,'on');
     await this.readInfo(); this.prog(1);
+    document.querySelector('nav button[data-s=live]').click();
     setTimeout(()=>this.prog(0),800);
   },
   async readSupported(first){
