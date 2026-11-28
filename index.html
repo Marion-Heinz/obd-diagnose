@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>OBD-Diagnose RAV4</title>
+<style>
+:root{--bg:#0f1216;--panel:#181d24;--panel2:#202731;--line:#2c3440;--txt:#e8ecf1;--mut:#8f9aa8;--acc:#f2b632;--ok:#3fb27f;--warn:#e0a030;--bad:#e05252;--blue:#4c9be8}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+header{position:sticky;top:0;z-index:5;background:#0b0e12;border-bottom:1px solid var(--line);padding:10px 14px calc(8px) 14px}
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{font-size:18px;margin:0;font-weight:650;letter-spacing:.2px}
+h1 span{color:var(--acc)}
+.status{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut)}
+.dot{width:10px;height:10px;border-radius:50%;background:#555}
+.dot.on{background:var(--ok)} .dot.busy{background:var(--warn)} .dot.err{background:var(--bad)}
+nav{display:flex;gap:6px;overflow-x:auto;margin-top:10px;scrollbar-width:none}
+nav button{flex:0 0 auto;background:var(--panel);border:1px solid var(--line);color:var(--mut);padding:7px 12px;border-radius:8px;font-size:14px}
+nav button.act{color:#111;background:var(--acc);border-color:var(--acc);font-weight:600}
+main{padding:14px;max-width:1100px;margin:0 auto}
+section{display:none} section.act{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.card h2{font-size:15px;margin:0 0 10px;color:var(--acc);font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+.btn{background:var(--panel2);color:var(--txt);border:1px solid var(--line);padding:10px 14px;border-radius:9px;font-size:15px;cursor:pointer}
+.btn.pri{background:var(--acc);color:#111;border-color:var(--acc);font-weight:650}
+.btn.red{background:#3a1c1c;border-color:#6b2b2b;color:#ffb4b4}
+.btn:disabled{opacity:.45}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.kv{display:grid;grid-template-columns:minmax(140px,max-content) 1fr;gap:6px 14px;font-size:15px}
+.kv div:nth-child(odd){color:var(--mut)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+.tile{background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:10px 12px;cursor:pointer;position:relative}
+.tile.sel{outline:2px solid var(--acc)}
+.tile .n{font-size:12.5px;color:var(--mut);min-height:34px}
+.tile .v{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
+.tile .u{font-size:14px;color:var(--mut);margin-left:4px;font-weight:400}
+.tile .mm{font-size:11.5px;color:var(--mut);margin-top:3px;font-variant-numeric:tabular-nums}
+.dtc{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
+.dtc:first-child{border-top:0}
+.code{font-family:ui-monospace,Menlo,monospace;font-weight:700;font-size:17px;background:#2a2112;color:var(--acc);padding:3px 8px;border-radius:6px}
+.code.pend{background:#14243a;color:var(--blue)} .code.perm{background:#341818;color:#ff9b9b}
+.muted{color:var(--mut);font-size:14px}
+.pill{display:inline-block;padding:2px 9px;border-radius:20px;font-size:13px;font-weight:600}
+.pill.ok{background:#173a2b;color:#7fe0b0} .pill.no{background:#3a2a12;color:#f3c56b} .pill.na{background:#262c35;color:#8f9aa8} .pill.bad{background:#3a1717;color:#ff9b9b}
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+td,th{padding:7px 6px;border-top:1px solid var(--line);text-align:left}
+th{color:var(--mut);font-weight:500}
+#log{background:#090b0e;border:1px solid var(--line);border-radius:9px;height:300px;overflow:auto;padding:8px;font:12.5px/1.4 ui-monospace,Menlo,monospace;white-space:pre-wrap;color:#b9c4d0}
+input[type=text]{background:#0b0e12;border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:10px;font:15px ui-monospace,Menlo,monospace;flex:1;min-width:120px}
+canvas{width:100%;height:180px;display:block;background:#0b0e12;border-radius:9px;border:1px solid var(--line)}
+.note{background:#1c2129;border-left:3px solid var(--blue);padding:9px 12px;border-radius:6px;font-size:14px;color:#c9d3de;margin-top:10px}
+.note.w{border-left-color:var(--warn)} .note.b{border-left-color:var(--bad)} .note.g{border-left-color:var(--ok)}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;padding:5px 0}
+.chk input{width:18px;height:18px}
+.big{font-size:44px;font-weight:750;font-variant-numeric:tabular-nums}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;z-index:20;padding:20px}
+.modal.on{display:flex}
+.modal .card{max-width:460px}
+.prog{height:6px;background:#0b0e12;border-radius:4px;overflow:hidden;margin-top:8px}
+.prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>OBD-Diagnose <span>RAV4</span></h1>
+    <div class="status"><span class="dot" id="dot"></span><span id="stat">Nicht verbunden</span></div>
+  </div>
+  <nav id="nav">
+    <button data-s="verb" class="act">Verbindung</button>
+    <button data-s="fehler">Fehlerspeicher</button>
+    <button data-s="live">Live-Daten</button>
+    <button data-s="leerlauf">Leerlauf-Check</button>
+    <button data-s="bereit">Bereitschaft</button>
+    <button data-s="freeze">Freeze Frame</button>
+    <button data-s="konsole">Konsole</button>
+  </nav>
+</header>
+<main>
+
+<section id="verb" class="act">
+  <div class="card">
+    <h2>Adapter verbinden</h2>
+    <div class="row">
+      <button class="btn pri" id="bConnect">Mit OBDLink CX verbinden</button>
+      <button class="btn" id="bDemo">Demo ohne Fahrzeug</button>
+      <button class="btn" id="bDisc" disabled>Trennen</button>
+    </div>
+    <div class="prog"><i id="prog"></i></div>
+    <div class="note" id="envNote"></div>
+    <div class="note w">Vorher: Adapter in die OBD-Buchse stecken, Zündung an (oder Motor laufen lassen). Die Kopplung ist nur in den ersten 5 Minuten nach dem Einstecken möglich. Ist sie misslungen, den Adapter kurz ziehen und erneut stecken.</div>
+  </div>
+  <div class="card">
+    <h2>Fahrzeug &amp; Adapter</h2>
+    <div class="kv" id="info"><div>Status</div><div>–</div></div>
+    <div class="row" style="margin-top:12px"><button class="btn" id="bRefreshInfo" disabled>Neu auslesen</button></div>
+  </div>
+  <div class="card">
+    <h2>Vom Fahrzeug unterstützte Messwerte</h2>
+    <div id="suppList" class="muted">Nach dem Verbinden erscheint hier die Liste.</div>
+  </div>
+</section>
+
+<section id="fehler">
+  <div class="card">
+    <h2>Fehlerspeicher</h2>
+    <div class="row">
+      <button class="btn pri" id="bReadDtc" disabled>Fehler auslesen</button>
+      <button class="btn red" id="bClearDtc" disabled>Fehler löschen …</button>
+    </div>
+    <div id="milBox" style="margin-top:12px"></div>
+    <div id="dtcList" style="margin-top:6px"></div>
+    <div class="note">Gespeichert = bestätigter Fehler (Mode 03). Ausstehend = in der laufenden Fahrt erkannt, noch nicht bestätigt (Mode 07). Permanent = wird erst nach erfolgreichem Selbsttest vom Steuergerät gelöscht (Mode 0A; ältere Fahrzeuge unterstützen das meist nicht).</div>
+  </div>
+</section>
+
+<section id="live">
+  <div class="card">
+    <h2>Live-Daten</h2>
+    <div class="row">
+      <button class="btn pri" id="bLive" disabled>Start</button>
+      <button class="btn" id="bRec" disabled>Aufzeichnung: aus</button>
+      <button class="btn" id="bCsv" disabled>CSV exportieren</button>
+      <button class="btn" id="bPick" disabled>Messwerte wählen</button>
+      <span class="muted" id="rate"></span>
+    </div>
+    <div id="picker" style="display:none;margin-top:10px"></div>
+  </div>
+  <div class="card">
+    <h2 id="chartTitle">Verlauf</h2>
+    <canvas id="chart" width="1000" height="180"></canvas>
+    <div class="muted" style="margin-top:6px">Kachel antippen, um ihren Verlauf hier anzuzeigen.</div>
+  </div>
+  <div class="grid" id="tiles"></div>
+</section>
+
+<section id="leerlauf">
+  <div class="card">
+    <h2>Leerlauf-Check</h2>
+    <p class="muted" style="margin-top:0">Motor betriebswarm, Fahrzeug steht, Wählhebel auf P/N bzw. Leerlauf, Klimaanlage und große Verbraucher aus. Gemessen wird 30 Sekunden lang.</p>
+    <button class="btn pri" id="bIdle" disabled>Messung starten</button>
+    <div class="prog"><i id="idleProg"></i></div>
+    <div id="idleRes" style="margin-top:12px"></div>
+  </div>
+</section>
+
+<section id="bereit">
+  <div class="card">
+    <h2>Bereitschaftstests (Readiness)</h2>
+    <button class="btn pri" id="bReady" disabled>Auslesen</button>
+    <div id="readyRes" style="margin-top:12px"></div>
+    <div class="note">„Abgeschlossen“ heißt: Das Steuergerät hat den Selbsttest seit dem letzten Löschen des Fehlerspeichers durchlaufen. Nach dem Löschen stehen die Tests wieder auf „offen“, bis das Fahrzeug einige Fahrzyklen absolviert hat. Für die Abgasuntersuchung ist das relevant.</div>
+  </div>
+</section>
+
+<section id="freeze">
+  <div class="card">
+    <h2>Freeze Frame</h2>
+    <p class="muted" style="margin-top:0">Betriebszustand des Motors im Moment, in dem der Fehler gespeichert wurde (Mode 02).</p>
+    <button class="btn pri" id="bFreeze" disabled>Auslesen</button>
+    <div id="freezeRes" style="margin-top:12px"></div>
+  </div>
+</section>
+
+<section id="konsole">
+  <div class="card">
+    <h2>Konsole (ELM327/STN-Befehle)</h2>
+    <div class="row"><input type="text" id="cmd" placeholder="z. B. 010C oder ATRV" autocapitalize="characters" autocomplete="off" spellcheck="false"><button class="btn pri" id="bSend" disabled>Senden</button><button class="btn" id="bLogDl">Protokoll speichern</button></div>
+    <div class="note w">Nur lesende Diagnosebefehle. Befehle, die Daten im Fahrzeug verändern (Mode 04 Löschen ausgenommen, das über den Fehlerspeicher-Reiter mit Rückfrage läuft), werden hier blockiert.</div>
+    <div id="log" style="margin-top:10px"></div>
+  </div>
+</section>
+</main>
+
+<div class="modal" id="modal"><div class="card"><h2 id="mT"></h2><div id="mB" style="font-size:15px"></div><div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" id="mNo">Abbrechen</button><button class="btn red" id="mYes">Ja, löschen</button></div></div></div>
+
+<script>
+"use strict";
+/* ===================== Protokoll-Parser (ohne DOM, testbar) ===================== */
+const OBD = (() => {
+  const clean = raw => raw.replace(/>/g,'').replace(/SEARCHING\.\.\./gi,'').replace(/BUS INIT:?\s*(\.\.\.)?\s*(OK)?/gi,'')
+      .split(/[\r\n]+/).map(s=>s.trim().toUpperCase()).filter(s=>s.length);
+  const ERR = /^(NO DATA|\?|UNABLE TO CONNECT|CAN ERROR|BUS ERROR|BUS BUSY|DATA ERROR|FB ERROR|ERROR|STOPPED|BUFFER FULL|LV RESET|ACT ALERT)/;
+  // Liefert Liste von Antwort-Byte-Arrays (eine je Steuergerät bzw. je Nachricht)
+  function messages(raw){
+    const lines = clean(raw).filter(l=>!ERR.test(l) && l!=='OK');
+    const out=[]; let multi=null;
+    for(const l0 of lines){
+      const l=l0.replace(/\s+/g,'');
+      if(/^[0-9A-F]{3}$/.test(l)){ multi=[]; out.push(multi); multi.__len=parseInt(l,16); continue; } // ISO-TP Länge
+      const m=l.match(/^([0-9A-F]):([0-9A-F]*)$/);
+      if(m){ if(!multi){multi=[];out.push(multi);} pushHex(multi,m[2]); continue; }
+      if(!/^[0-9A-F]+$/.test(l) || l.length%2) continue;
+      multi=null; const a=[]; pushHex(a,l); out.push(a);
+    }
+    return out.map(a=>{ if(a.__len) a.length=Math.min(a.length,a.__len); return a; }).filter(a=>a.length);
+  }
+  function pushHex(arr,h){ for(let i=0;i+1<h.length;i+=2) arr.push(parseInt(h.substr(i,2),16)); }
+  // Datenbytes zu Mode-01/02-Anfrage
+  function pidData(raw, mode, pid, extra){
+    const want=[0x40+mode,pid].concat(extra||[]);
+    for(const m of messages(raw)){
+      if(want.every((b,i)=>m[i]===b)) return m.slice(want.length);
+    }
+    return null;
+  }
+  function supported(raw, base){
+    const d=pidData(raw,1,base); if(!d||d.length<4) return null;
+    const s=[]; for(let i=0;i<32;i++){ if(d[i>>3] & (0x80>>(i&7))) s.push(base+i+1); } return s;
+  }
+  function dtcStr(a,b){
+    const t='PCBU'[(a>>6)&3];
+    return t+((a>>4)&3)+(a&0xF).toString(16).toUpperCase()+b.toString(16).toUpperCase().padStart(2,'0');
+  }
+  // Mode 03/07/0A
+  function dtcs(raw, mode, isCan){
+    const rsp=0x40+mode, set=new Set();
+    for(const m of messages(raw)){
+      if(m[0]!==rsp) continue;
+      let p=1, n=Infinity;
+      if(isCan){ n=m[1]; p=2; }
+      for(let k=0; p+1<m.length && k<n; p+=2,k++){
+        if(m[p]===0 && m[p+1]===0) continue;
+        set.add(dtcStr(m[p],m[p+1]));
+      }
+    }
+    return [...set];
+  }
+  function vin(raw){
+    let bytes=[];
+    for(const m of messages(raw)){
+      if(m[0]!==0x49||m[1]!==0x02) continue;
+      bytes=bytes.concat(m.slice(3)); // nach 49 02 nn
+    }
+    const s=String.fromCharCode(...bytes.filter(b=>b>=0x30&&b<=0x5A&&!(b>0x39&&b<0x41)));
+    return s.length>=17? s.slice(-17) : (s||null);
+  }
+  return {clean,messages,pidData,supported,dtcs,vin,dtcStr};
+})();
+
+/* ===================== PID-Definitionen (SAE J1979) ===================== */
+const pct=a=>a*100/255, trim=a=>(a-128)*100/128;
+const PIDS = {
+  0x04:{n:'Motorlast (berechnet)',u:'%',f:d=>pct(d[0]),dp:0},
+  0x05:{n:'Kühlmitteltemperatur',u:'°C',f:d=>d[0]-40,dp:0},
+  0x06:{n:'Kurzzeit-Gemischkorrektur Bank 1',u:'%',f:d=>trim(d[0]),dp:1},
+  0x07:{n:'Langzeit-Gemischkorrektur Bank 1',u:'%',f:d=>trim(d[0]),dp:1},
+  0x08:{n:'Kurzzeit-Gemischkorrektur Bank 2',u:'%',f:d=>trim(d[0]),dp:1},
+  0x09:{n:'Langzeit-Gemischkorrektur Bank 2',u:'%',f:d=>trim(d[0]),dp:1},
+  0x0A:{n:'Kraftstoffdruck',u:'kPa',f:d=>d[0]*3,dp:0},
+  0x0B:{n:'Saugrohrdruck (abs.)',u:'kPa',f:d=>d[0],dp:0},
+  0x0C:{n:'Motordrehzahl',u:'1/min',f:d=>(d[0]*256+d[1])/4,dp:0,n2:2},
+  0x0D:{n:'Geschwindigkeit',u:'km/h',f:d=>d[0],dp:0},
+  0x0E:{n:'Zündzeitpunkt (vor OT)',u:'°',f:d=>d[0]/2-64,dp:1},
+  0x0F:{n:'Ansauglufttemperatur',u:'°C',f:d=>d[0]-40,dp:0},
+  0x10:{n:'Luftmasse (MAF)',u:'g/s',f:d=>(d[0]*256+d[1])/100,dp:2,n2:2},
+  0x11:{n:'Drosselklappe',u:'%',f:d=>pct(d[0]),dp:1},
+  0x14:{n:'Lambdasonde B1S1 Spannung',u:'V',f:d=>d[0]/200,dp:3},
+  0x15:{n:'Lambdasonde B1S2 Spannung',u:'V',f:d=>d[0]/200,dp:3},
+  0x16:{n:'Lambdasonde B1S3 Spannung',u:'V',f:d=>d[0]/200,dp:3},
+  0x18:{n:'Lambdasonde B2S1 Spannung',u:'V',f:d=>d[0]/200,dp:3},
+  0x19:{n:'Lambdasonde B2S2 Spannung',u:'V',f:d=>d[0]/200,dp:3},
+  0x1F:{n:'Laufzeit seit Motorstart',u:'s',f:d=>d[0]*256+d[1],dp:0,n2:2},
+  0x21:{n:'Strecke mit Warnleuchte an',u:'km',f:d=>d[0]*256+d[1],dp:0,n2:2},
+  0x2F:{n:'Tankfüllstand',u:'%',f:d=>pct(d[0]),dp:0},
+  0x30:{n:'Warmläufe seit Fehlerlöschung',u:'',f:d=>d[0],dp:0},
+  0x31:{n:'Strecke seit Fehlerlöschung',u:'km',f:d=>d[0]*256+d[1],dp:0,n2:2},
+  0x33:{n:'Luftdruck (Umgebung)',u:'kPa',f:d=>d[0],dp:0},
+  0x3C:{n:'Katalysatortemperatur B1S1',u:'°C',f:d=>(d[0]*256+d[1])/10-40,dp:0,n2:2},
+  0x42:{n:'Steuergerätespannung',u:'V',f:d=>(d[0]*256+d[1])/1000,dp:2,n2:2},
+  0x43:{n:'Absolute Last',u:'%',f:d=>(d[0]*256+d[1])*100/255,dp:0,n2:2},
+  0x44:{n:'Lambda-Sollwert',u:'λ',f:d=>(d[0]*256+d[1])*2/65536,dp:3,n2:2},
+  0x45:{n:'Drosselklappe relativ',u:'%',f:d=>pct(d[0]),dp:1},
+  0x46:{n:'Umgebungstemperatur',u:'°C',f:d=>d[0]-40,dp:0},
+  0x47:{n:'Drosselklappe B absolut',u:'%',f:d=>pct(d[0]),dp:1},
+  0x49:{n:'Fahrpedal D',u:'%',f:d=>pct(d[0]),dp:1},
+  0x4A:{n:'Fahrpedal E',u:'%',f:d=>pct(d[0]),dp:1},
+  0x4C:{n:'Drosselklappe Sollwert',u:'%',f:d=>pct(d[0]),dp:1},
+  0x4D:{n:'Laufzeit mit Warnleuchte an',u:'min',f:d=>d[0]*256+d[1],dp:0,n2:2},
+  0x5C:{n:'Motoröltemperatur',u:'°C',f:d=>d[0]-40,dp:0},
+  0x5E:{n:'Kraftstoffverbrauch (ECU)',u:'l/h',f:d=>(d[0]*256+d[1])/20,dp:2,n2:2},
+};
+const DEFAULT_LIVE=[0x0C,0x0D,0x05,0x04,0x11,0x06,0x07,0x0F,0x10,0x0E,0x0B,0x14,0x15,0x42];
+
+/* Generische SAE-J2012-Codes (Auswahl, Bedeutung herstellerübergreifend). Herstellerspezifische Codes (P1xxx) sind nicht hinterlegt. */
+const DTC_TXT={
+P0010:'Nockenwellenverstellung Bank 1 – Stellglied Stromkreis',P0011:'Nockenwellenverstellung Bank 1 – Frühverstellung zu stark / Systemleistung',P0012:'Nockenwellenverstellung Bank 1 – Spätverstellung zu stark',
+P0016:'Kurbelwelle/Nockenwelle Bank 1 Sensor A – Zuordnung (Korrelation)',
+P0030:'Lambdasondenheizung B1S1 – Regelkreis',P0031:'Lambdasondenheizung B1S1 – Spannung zu niedrig',P0032:'Lambdasondenheizung B1S1 – Spannung zu hoch',
+P0036:'Lambdasondenheizung B1S2 – Regelkreis',P0037:'Lambdasondenheizung B1S2 – Spannung zu niedrig',P0038:'Lambdasondenheizung B1S2 – Spannung zu hoch',
+P0100:'Luftmassenmesser – Stromkreis',P0101:'Luftmassenmesser – Messbereich/Funktion',P0102:'Luftmassenmesser – Signal zu niedrig',P0103:'Luftmassenmesser – Signal zu hoch',
+P0110:'Ansauglufttemperaturfühler – Stromkreis',P0112:'Ansauglufttemperaturfühler – Signal zu niedrig',P0113:'Ansauglufttemperaturfühler – Signal zu hoch',
+P0115:'Kühlmitteltemperaturfühler – Stromkreis',P0116:'Kühlmitteltemperaturfühler – Messbereich/Funktion',P0117:'Kühlmitteltemperaturfühler – Signal zu niedrig',P0118:'Kühlmitteltemperaturfühler – Signal zu hoch',
+P0120:'Drosselklappen-/Pedalpositionssensor A – Stromkreis',P0121:'Drosselklappen-/Pedalpositionssensor A – Messbereich/Funktion',P0122:'Drosselklappen-/Pedalpositionssensor A – Signal zu niedrig',P0123:'Drosselklappen-/Pedalpositionssensor A – Signal zu hoch',
+P0125:'Kühlmitteltemperatur zu niedrig für geregelten Betrieb',P0128:'Kühlmittelthermostat – Temperatur unter Regeltemperatur',
+P0130:'Lambdasonde B1S1 – Stromkreis',P0133:'Lambdasonde B1S1 – langsames Ansprechen',P0134:'Lambdasonde B1S1 – keine Aktivität',P0136:'Lambdasonde B1S2 – Stromkreis',P0137:'Lambdasonde B1S2 – Spannung zu niedrig',P0138:'Lambdasonde B1S2 – Spannung zu hoch',P0141:'Lambdasondenheizung B1S2 – Stromkreis',
+P0171:'Gemisch zu mager Bank 1',P0172:'Gemisch zu fett Bank 1',P0174:'Gemisch zu mager Bank 2',P0175:'Gemisch zu fett Bank 2',
+P0220:'Drosselklappen-/Pedalpositionssensor B – Stromkreis',
+P0300:'Zufällige/mehrfache Zündaussetzer erkannt',P0301:'Zündaussetzer Zylinder 1',P0302:'Zündaussetzer Zylinder 2',P0303:'Zündaussetzer Zylinder 3',P0304:'Zündaussetzer Zylinder 4',
+P0325:'Klopfsensor 1 Bank 1 – Stromkreis',P0335:'Kurbelwellensensor A – Stromkreis',P0340:'Nockenwellensensor A Bank 1 – Stromkreis',
+P0351:'Zündspule A – Primär-/Sekundärkreis',P0352:'Zündspule B – Primär-/Sekundärkreis',P0353:'Zündspule C – Primär-/Sekundärkreis',P0354:'Zündspule D – Primär-/Sekundärkreis',
+P0400:'Abgasrückführung – Durchfluss',P0420:'Katalysator Bank 1 – Wirkungsgrad unter Schwellenwert',P0430:'Katalysator Bank 2 – Wirkungsgrad unter Schwellenwert',
+P0440:'Tankentlüftung (EVAP) – Fehlfunktion',P0441:'Tankentlüftung – fehlerhafter Spüldurchfluss',P0442:'Tankentlüftung – kleines Leck erkannt',P0446:'Tankentlüftung – Belüftungssteuerung Stromkreis',P0455:'Tankentlüftung – großes Leck erkannt',P0456:'Tankentlüftung – sehr kleines Leck erkannt',
+P0500:'Geschwindigkeitssensor A',P0505:'Leerlaufregelung – Fehlfunktion',P0506:'Leerlaufregelung – Drehzahl niedriger als erwartet',P0507:'Leerlaufregelung – Drehzahl höher als erwartet',
+P0560:'Systemspannung',P0562:'Systemspannung zu niedrig',P0563:'Systemspannung zu hoch',
+P0600:'Serielle Kommunikationsverbindung',P0601:'Steuergerät – interner Speicher Prüfsummenfehler',P0606:'Steuergerät – Prozessor',
+P0705:'Getriebebereichssensor – Stromkreis',P0710:'Getriebeöltemperaturfühler – Stromkreis',P0715:'Getriebe-Eingangsdrehzahlsensor – Stromkreis',P0720:'Getriebe-Ausgangsdrehzahlsensor – Stromkreis',P0741:'Wandlerüberbrückungskupplung – Funktion/Klemmen offen',
+P2111:'Drosselklappen-Stellsystem – klemmt offen',P2112:'Drosselklappen-Stellsystem – klemmt geschlossen',P2118:'Drosselklappen-Stellmotor – Stromregelung',P2119:'Drosselklappen-Stellgehäuse – Messbereich/Funktion',
+P2135:'Drosselklappen-/Pedalpositionssensor A/B – Spannungsplausibilität',P2195:'Lambdasonde B1S1 – Signal hängt mager',P2196:'Lambdasonde B1S1 – Signal hängt fett',
+P2440:'Sekundärluftventil Bank 1 – klemmt offen',P2441:'Sekundärluftventil Bank 1 – klemmt geschlossen',
+U0100:'Kommunikation mit Motorsteuergerät verloren'
+};
+function dtcText(c){
+  if(DTC_TXT[c]) return DTC_TXT[c];
+  const t=c[0], g=c[1];
+  const oem = (t==='P' && (g==='1'||g==='3')) || (t!=='P' && (g==='1'||g==='2'));
+  if(oem) return 'Herstellerspezifischer Code – Bedeutung im Toyota-Werkstatthandbuch nachschlagen';
+  return 'Kein Text hinterlegt – Code in Werkstattliteratur nachschlagen';
+}
+
+/* ===================== Transport: BLE (OBDLink CX) ===================== */
+const SVC='0000fff0-0000-1000-8000-00805f9b34fb', RXC='0000fff1-0000-1000-8000-00805f9b34fb', TXC='0000fff2-0000-1000-8000-00805f9b34fb';
+class BleLink{
+  constructor(){ this.buf=''; this.waiter=null; this.dev=null; }
+  async open(){
+    this.dev = await navigator.bluetooth.requestDevice({filters:[{namePrefix:'OBDLink'},{services:[SVC]}],optionalServices:[SVC,'device_information']});
+    this.dev.addEventListener('gattserverdisconnected',()=>App.onDisconnect());
+    const srv = await this.dev.gatt.connect();
+    const svc = await srv.getPrimaryService(SVC);
+    this.rx = await svc.getCharacteristic(RXC);
+    this.tx = await svc.getCharacteristic(TXC);
+    await this.rx.startNotifications();
+    this.rx.addEventListener('characteristicvaluechanged',e=>{
+      this.buf += new TextDecoder().decode(e.target.value);
+      if(this.waiter && this.buf.includes('>')){ const w=this.waiter; this.waiter=null; const r=this.buf; this.buf=''; w(r); }
+    });
+    this.name=this.dev.name||'OBDLink';
+  }
+  async write(s){
+    const data=new TextEncoder().encode(s);
+    for(let i=0;i<data.length;i+=20){
+      const chunk=data.slice(i,i+20);
+      if(this.tx.writeValueWithResponse) await this.tx.writeValueWithResponse(chunk); else await this.tx.writeValue(chunk);
+    }
+  }
+  send(cmd,timeout=4000){
+    return new Promise(async(res,rej)=>{
+      this.buf='';
+      const t=setTimeout(()=>{ this.waiter=null; const r=this.buf; this.buf=''; r?res(r+'>'):rej(new Error('Zeitüberschreitung bei '+cmd)); },timeout);
+      this.waiter=r=>{clearTimeout(t);res(r);};
+      try{ await this.write(cmd+'\r'); }catch(e){ clearTimeout(t); this.waiter=null; rej(e); }
+    });
+  }
+  close(){ try{ this.dev&&this.dev.gatt.connected&&this.dev.gatt.disconnect(); }catch(e){} }
+}
+
+/* ===================== Transport: Simulator (Demo) ===================== */
+class SimLink{
+  constructor(){ this.t0=Date.now(); this.dtc=['0171','0507']; this.name='Demo-Simulator'; }
+  async open(){ await new Promise(r=>setTimeout(r,300)); }
+  close(){}
+  async send(cmd){
+    await new Promise(r=>setTimeout(r,25));
+    const c=cmd.replace(/\s/g,'').toUpperCase(), t=(Date.now()-this.t0)/1000;
+    const h=n=>Math.max(0,Math.min(255,Math.round(n))).toString(16).toUpperCase().padStart(2,'0');
+    const h2=n=>{n=Math.max(0,Math.min(65535,Math.round(n)));return h(n>>8)+' '+h(n&255);};
+    const R=s=>s+'\r\r>';
+    if(c.startsWith('AT')){
+      if(c==='ATZ') return R('\rELM327 v1.4b');
+      if(c==='ATI') return R('ELM327 v1.4b');
+      if(c==='ATRV') return R((13.9+Math.sin(t)*.05).toFixed(1)+'V');
+      if(c==='ATDPN') return R('A3');
+      if(c==='ATDP') return R('AUTO, ISO 9141-2');
+      return R('OK');
+    }
+    if(c==='STI') return R('?');
+    const rpm=1050+Math.sin(t/3)*30, cool=Math.min(88,60+t*2);
+    const map={
+      '0100':'41 00 BE 3E B8 11','0120':'41 20 80 01 80 01','0140':'41 40 40 00 00 00',
+      '0101':'41 01 82 07 65 04','0104':'41 04 '+h(22*2.55),'0105':'41 05 '+h(cool+40),'0106':'41 06 '+h(128+Math.sin(t)*6),
+      '0107':'41 07 '+h(128+16),'010B':'41 0B '+h(33),'010C':'41 0C '+h2(rpm*4),'010D':'41 0D 00','010E':'41 0E '+h((8+64)*2),
+      '010F':'41 0F '+h(24+40),'0110':'41 10 '+h2(3.1*100),'0111':'41 11 '+h(14*2.55),'0113':'41 13 03',
+      '0114':'41 14 '+h(80+Math.sin(t*4)*70)+' FF','0115':'41 15 '+h(140)+' FF','011C':'41 1C 06','011F':'41 1F '+h2(t),'0121':'41 21 00 2A',
+      '0130':'41 30 03','0131':'41 31 00 54','0133':'41 33 '+h(99),'0142':'41 42 '+h2(13900),
+      '0902':'49 02 01 00 00 00 4A\r49 02 02 54 4D 42 45\r49 02 03 33 31 56\r49 02 04 30 30 39 32\r49 02 05 38 37 36 35',
+      '0200':'42 00 00 7E 00 00 00','020200':'42 02 00 01 71','020400':'42 04 00 '+h(25*2.55),'020500':'42 05 00 '+h(85+40),
+      '020600':'42 06 00 '+h(128+20),'020700':'42 07 00 '+h(128+15),'020C00':'42 0C 00 '+h2(780*4),'020D00':'42 0D 00 00',
+      '020B00':'42 0B 00 '+h(30),'020F00':'42 0F 00 '+h(30+40),'021100':'42 11 00 '+h(13*2.55),
+    };
+    if(c==='03') return R(this.dtc.length? '43 '+this.dtc.map(d=>d.match(/../g).join(' ')).join(' ')+' 00 00' : '43 00 00 00 00 00 00');
+    if(c==='07') return R('47 01 33 00 00 00 00');
+    if(c==='0A') return R('NO DATA');
+    if(c==='04'){ this.dtc=[]; return R('44'); }
+    return R(map[c]||'NO DATA');
+  }
+}
+
+/* ===================== App ===================== */
+const $=id=>document.getElementById(id);
+const App={
+  link:null, busy:Promise.resolve(), isCan:false, supp:new Set(), live:false, rec:false, recRows:[], hist:{}, stats:{}, chartPid:0x0C, logTxt:'',
+  q(cmd,timeout){ // serialisierte Befehlswarteschlange
+    const p=this.busy.then(async()=>{
+      if(!this.link) throw new Error('Nicht verbunden');
+      const r=await this.link.send(cmd,timeout);
+      this.log('> '+cmd+'\n'+OBD.clean(r).join('\n'));
+      return r;
+    });
+    this.busy=p.catch(()=>{}); return p;
+  },
+  log(s){ this.logTxt+=s+'\n'; const el=$('log'); el.textContent+=s+'\n'; if(el.textContent.length>60000) el.textContent=el.textContent.slice(-40000); el.scrollTop=el.scrollHeight; },
+  setStat(txt,cls){ $('stat').textContent=txt; $('dot').className='dot '+(cls||''); },
+  prog(p){ $('prog').style.width=(p*100)+'%'; },
+  enable(on){ ['bReadDtc','bClearDtc','bLive','bPick','bIdle','bReady','bFreeze','bSend','bRefreshInfo','bDisc'].forEach(id=>$(id).disabled=!on); $('bConnect').disabled=on; $('bDemo').disabled=on; },
+
+  async connect(demo){
+    try{
+      this.setStat('Verbinde …','busy'); this.prog(.05);
+      this.link = demo? new SimLink() : new BleLink();
+      await this.link.open(); this.prog(.2);
+      await this.init();
+    }catch(e){
+      this.setStat('Fehler: '+e.message,'err'); this.prog(0);
+      if(this.link) this.link.close(); this.link=null;
+    }
+  },
+  async init(){
+    this.setStat('Initialisiere Adapter …','busy');
+    await this.q('ATZ',5000).catch(()=>{}); await sleep(800);
+    for(const c of ['ATE0','ATL0','ATS0','ATH0','ATAT1','ATSP0']) await this.q(c).catch(()=>{});
+    this.prog(.4);
+    this.setStat('Suche Fahrzeugprotokoll …','busy');
+    const r=await this.q('0100',15000);
+    if(!OBD.supported(r,0)){ throw new Error('Keine Antwort vom Fahrzeug. Zündung an? ('+OBD.clean(r).join(' ')+')'); }
+    this.prog(.6);
+    const dpn=OBD.clean(await this.q('ATDPN'))[0]||'';
+    const pn=parseInt(dpn.replace('A',''),16); this.isCan=pn>=6&&pn<=12;
+    await this.readSupported(r); this.prog(.8);
+    this.enable(true);
+    this.setStat('Verbunden: '+this.link.name,'on');
+    await this.readInfo(); this.prog(1);
+    setTimeout(()=>this.prog(0),800);
+  },
+  async readSupported(first){
+    this.supp=new Set(); let r=first;
+    for(const base of [0x00,0x20,0x40,0x60,0x80]){
+      if(base) { if(!this.supp.has(base)) break; r=await this.q('01'+hex(base)); }
+      const s=OBD.supported(r,base); if(!s) break; s.forEach(p=>this.supp.add(p));
+    }
+    const known=[...this.supp].filter(p=>PIDS[p]);
+    $('suppList').innerHTML = known.length? known.map(p=>`<span class="pill na" style="margin:2px">${PIDS[p].n}</span>`).join(' ') : 'Keine bekannten Messwerte gemeldet.';
+    let sel; try{ sel=JSON.parse(localStorage.getItem('obd_sel')||'null'); }catch(e){}
+    this.sel=(sel||DEFAULT_LIVE).filter(p=>this.supp.has(p)&&PIDS[p]);
+    this.buildTiles(); this.buildPicker();
+  },
+  async readInfo(){
+    const rows=[];
+    const one=async c=>{ try{ return OBD.clean(await this.q(c)).join(' ');}catch(e){return '–';} };
+    rows.push(['Adapter',this.link.name]);
+    const sti=await one('STI'); rows.push(['Adapter-Firmware', sti && sti!=='?' ? sti : await one('ATI')]);
+    rows.push(['Protokoll',(await one('ATDP')).replace(/^AUTO,\s*/,'')]);
+    rows.push(['Bordspannung (Adapter)',await one('ATRV')]);
+    let v=null; try{ v=OBD.vin(await this.q('0902',6000)); }catch(e){}
+    rows.push(['Fahrgestellnummer (VIN)', v||'vom Fahrzeug nicht übermittelt']);
+    if(this.supp.has(0x1C)){ try{ const d=OBD.pidData(await this.q('011C'),1,0x1C); const m={1:'OBD-II (CARB)',2:'OBD (EPA)',3:'OBD und OBD-II',6:'EOBD (Europa)',7:'EOBD und OBD-II',9:'EOBD, OBD und OBD-II'}; rows.push(['OBD-Norm', d? (m[d[0]]||'Code '+d[0]) : '–']); }catch(e){} }
+    try{ const d=OBD.pidData(await this.q('0101'),1,1); if(d){ rows.push(['Motorkontrollleuchte', d[0]&0x80?'<span class="pill bad">AN</span>':'<span class="pill ok">aus</span>']); rows.push(['Anzahl gespeicherter Fehler', String(d[0]&0x7F)]); } }catch(e){}
+    if(this.supp.has(0x31)){ try{ const d=OBD.pidData(await this.q('0131'),1,0x31); if(d) rows.push(['Strecke seit Fehlerlöschung',(d[0]*256+d[1])+' km']); }catch(e){} }
+    $('info').innerHTML=rows.map(r=>`<div>${r[0]}</div><div>${r[1]}</div>`).join('');
+  },
+
+  async readDtc(){
+    $('dtcList').innerHTML='<div class="muted">Lese …</div>';
+    let html='', total=0;
+    try{ const d=OBD.pidData(await this.q('0101'),1,1);
+      if(d) $('milBox').innerHTML=`Motorkontrollleuchte: ${d[0]&0x80?'<span class="pill bad">AN</span>':'<span class="pill ok">aus</span>'} &nbsp; gemeldete Fehler: <b>${d[0]&0x7F}</b>`;
+    }catch(e){}
+    for(const [mode,label,cls] of [[3,'gespeichert',''],[7,'ausstehend','pend'],[0x0A,'permanent','perm']]){
+      let list=[]; try{ list=OBD.dtcs(await this.q(hex(mode),8000),mode,this.isCan); }catch(e){}
+      for(const c of list){ total++; html+=`<div class="dtc"><span class="code ${cls}">${c}</span><div><div>${dtcText(c)}</div><div class="muted">${label}</div></div></div>`; }
+    }
+    $('dtcList').innerHTML = total? html : '<div class="note g">Keine Fehlercodes gespeichert.</div>';
+  },
+  clearDtc(){
+    $('mT').textContent='Fehlerspeicher löschen?';
+    $('mB').innerHTML='Gelöscht werden: alle Fehlercodes, die Freeze-Frame-Daten und der Stand der Bereitschaftstests. Die Tests stehen danach auf „offen“, bis das Fahrzeug wieder einige Fahrzyklen absolviert hat – kurz vor einer Abgasuntersuchung ist das ungünstig. Der Fehler selbst wird dadurch nicht behoben.<br><br>Zündung an, Motor aus.';
+    $('modal').classList.add('on');
+    $('mYes').onclick=async()=>{ $('modal').classList.remove('on');
+      try{ const r=OBD.clean(await this.q('04',8000)).join(' '); $('dtcList').innerHTML=`<div class="note ${/44/.test(r)?'g':'b'}">${/44/.test(r)?'Fehlerspeicher gelöscht.':'Löschen nicht bestätigt: '+r}</div>`; }catch(e){ $('dtcList').innerHTML=`<div class="note b">${e.message}</div>`; }
+    };
+  },
+
+  buildPicker(){
+    const ps=[...this.supp].filter(p=>PIDS[p]);
+    $('picker').innerHTML=ps.map(p=>`<label class="chk"><input type="checkbox" data-p="${p}" ${this.sel.includes(p)?'checked':''}> ${PIDS[p].n}</label>`).join('')+'<div class="muted">Weniger Messwerte = höhere Abtastrate.</div>';
+    $('picker').querySelectorAll('input').forEach(i=>i.onchange=()=>{
+      this.sel=[...$('picker').querySelectorAll('input:checked')].map(x=>+x.dataset.p);
+      try{ localStorage.setItem('obd_sel',JSON.stringify(this.sel)); }catch(e){}
+      this.buildTiles();
+    });
+  },
+  buildTiles(){
+    $('tiles').innerHTML=this.sel.map(p=>`<div class="tile${p===this.chartPid?' sel':''}" data-p="${p}"><div class="n">${PIDS[p].n}</div><div class="v" id="v${p}">–<span class="u">${PIDS[p].u}</span></div><div class="mm" id="m${p}">&nbsp;</div></div>`).join('');
+    $('tiles').querySelectorAll('.tile').forEach(t=>t.onclick=()=>{ this.chartPid=+t.dataset.p; this.buildTiles(); this.draw(); });
+    if(!this.sel.includes(this.chartPid)) this.chartPid=this.sel[0];
+  },
+  async readPid(p){
+    const r=await this.q('01'+hex(p),2500); const d=OBD.pidData(r,1,p);
+    if(!d||d.length<(PIDS[p].n2||1)) return null; return PIDS[p].f(d);
+  },
+  async liveLoop(){
+    let n=0,t0=performance.now();
+    while(this.live && this.link){
+      const row={t:new Date().toISOString()};
+      for(const p of this.sel){
+        if(!this.live) break;
+        let v=null; try{ v=await this.readPid(p);}catch(e){}
+        if(v===null) continue;
+        row[p]=v; n++;
+        const st=this.stats[p]||(this.stats[p]={min:v,max:v}); st.min=Math.min(st.min,v); st.max=Math.max(st.max,v);
+        const H=this.hist[p]||(this.hist[p]=[]); H.push(v); if(H.length>300) H.shift();
+        const el=$('v'+p); if(el) el.innerHTML=v.toFixed(PIDS[p].dp)+`<span class="u">${PIDS[p].u}</span>`;
+        const mm=$('m'+p); if(mm) mm.textContent=`min ${st.min.toFixed(PIDS[p].dp)} · max ${st.max.toFixed(PIDS[p].dp)}`;
+        if(p===this.chartPid) this.draw();
+      }
+      if(this.rec) this.recRows.push(row);
+      const dt=(performance.now()-t0)/1000; if(dt>2){ $('rate').textContent=(n/dt).toFixed(1)+' Werte/s'+(this.rec?` · ${this.recRows.length} Zeilen aufgezeichnet`:''); n=0;t0=performance.now(); }
+    }
+  },
+  draw(){
+    const c=$('chart'), g=c.getContext('2d'), W=c.width, Hh=c.height, d=this.hist[this.chartPid]||[];
+    const P=PIDS[this.chartPid]; $('chartTitle').textContent='Verlauf: '+(P?P.n+' ('+P.u+')':'');
+    g.clearRect(0,0,W,Hh); if(d.length<2) return;
+    let mn=Math.min(...d), mx=Math.max(...d); if(mx-mn<1e-6){mx+=1;mn-=1;} const pad=(mx-mn)*.1; mn-=pad; mx+=pad;
+    g.strokeStyle='#2c3440'; g.lineWidth=1; g.fillStyle='#8f9aa8'; g.font='22px sans-serif';
+    for(let i=0;i<=4;i++){ const y=10+(Hh-20)*i/4; g.beginPath(); g.moveTo(0,y); g.lineTo(W,y); g.stroke(); g.fillText((mx-(mx-mn)*i/4).toFixed(P.dp),6,y+(i?-4:22)); }
+    g.strokeStyle='#f2b632'; g.lineWidth=3; g.beginPath();
+    d.forEach((v,i)=>{ const x=W*i/(d.length-1), y=10+(Hh-20)*(1-(v-mn)/(mx-mn)); i?g.lineTo(x,y):g.moveTo(x,y); }); g.stroke();
+  },
+  csv(){
+    const cols=[...new Set(this.recRows.flatMap(r=>Object.keys(r).filter(k=>k!=='t')))].map(Number);
+    const head=['Zeit'].concat(cols.map(p=>`${PIDS[p].n} [${PIDS[p].u}]`)).join(';');
+    const body=this.recRows.map(r=>[r.t].concat(cols.map(p=>r[p]===undefined?'':String(r[p].toFixed(PIDS[p].dp)).replace('.',','))).join(';')).join('\n');
+    download('obd-aufzeichnung-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.csv','﻿'+head+'\n'+body,'text/csv');
+  },
+
+  async idleCheck(){
+    const need=[0x0C,0x05,0x11,0x06,0x07,0x0D,0x0B,0x10].filter(p=>this.supp.has(p));
+    const acc={}; need.forEach(p=>acc[p]=[]);
+    const wasLive=this.live; this.live=false; await this.busy;
+    $('bIdle').disabled=true; const t0=Date.now();
+    while(Date.now()-t0<30000 && this.link){
+      for(const p of need){ try{ const v=await this.readPid(p); if(v!==null) acc[p].push(v);}catch(e){} }
+      $('idleProg').style.width=Math.min(100,(Date.now()-t0)/300)+'%';
+    }
+    $('bIdle').disabled=false; setTimeout(()=>$('idleProg').style.width='0',600);
+    const avg=p=>acc[p]&&acc[p].length? acc[p].reduce((a,b)=>a+b,0)/acc[p].length : null;
+    const sd=p=>{ const a=acc[p]; if(!a||a.length<2) return null; const m=avg(p); return Math.sqrt(a.reduce((s,v)=>s+(v-m)**2,0)/(a.length-1)); };
+    const R=[], H=[];
+    const row=(p,lbl)=>{ const v=avg(p); if(v!==null) R.push(`<tr><td>${lbl||PIDS[p].n}</td><td><b>${v.toFixed(PIDS[p].dp)}</b> ${PIDS[p].u}</td><td class="muted">${acc[p].length} Werte</td></tr>`); };
+    row(0x0C,'Leerlaufdrehzahl (Mittel)');
+    const s=sd(0x0C); if(s!==null) R.push(`<tr><td>Drehzahlschwankung (Std.-Abw.)</td><td><b>${s.toFixed(0)}</b> 1/min</td><td></td></tr>`);
+    [0x05,0x11,0x0B,0x10,0x06,0x07].forEach(p=>row(p));
+    const spd=avg(0x0D), cool=avg(0x05), ltft=avg(0x07), stft=avg(0x06), rpm=avg(0x0C);
+    if(spd!==null && spd>2) H.push(['b','Das Fahrzeug war in Bewegung – Messung im Stand wiederholen.']);
+    if(cool!==null && cool<75) H.push(['w',`Kühlmittel nur ${cool.toFixed(0)} °C: Motor ist noch nicht betriebswarm. Kalt hebt das Steuergerät den Leerlauf planmäßig an. Wenn der Motor tatsächlich warm ist, ist dieser Messwert falsch → Kühlmitteltemperaturfühler oder Thermostat prüfen lassen.`]);
+    if(ltft!==null && stft!==null){ const tot=ltft+stft;
+      if(tot>10) H.push(['w',`Gemischkorrektur insgesamt +${tot.toFixed(1)} %: Das Steuergerät fettet an, weil es zu viel Sauerstoff misst. Im Leerlauf ist das ein typisches Zeichen für Falschluft (Unterdruckschläuche, Kurbelgehäuseentlüftung, Ansaugtrakt) – Falschluft erhöht häufig auch die Leerlaufdrehzahl.`]);
+      else if(tot<-10) H.push(['w',`Gemischkorrektur insgesamt ${tot.toFixed(1)} %: Gemisch zu fett (z. B. Einspritzdüse, Kraftstoffdruck, Tankentlüftung).`]);
+      else H.push(['g',`Gemischkorrektur insgesamt ${tot>=0?'+':''}${tot.toFixed(1)} %: im üblichen Bereich (±10 %) – kein Hinweis auf Falschluft.`]); }
+    if(s!==null && s>50) H.push(['w','Leerlauf schwankt deutlich (Std.-Abw. über 50 1/min) – häufig bei verschmutzter Drosselklappe bzw. Leerlaufsteller oder Zündaussetzern.']);
+    if(rpm!==null && cool!==null && cool>=80) H.push(['n',`Warm-Leerlauf ${rpm.toFixed(0)} 1/min. Vergleichen Sie diesen Wert mit dem Sollwert im Werkstatthandbuch für Ihren Motor. Liegt er darüber und sind Temperatur und Gemisch unauffällig, ist eine Reinigung der Drosselklappe/des Leerlaufstellers mit anschließendem Anlernen der nächste Schritt.`]);
+    $('idleRes').innerHTML=`<table>${R.join('')}</table>`+H.map(h=>`<div class="note ${h[0]==='n'?'':h[0]}">${h[1]}</div>`).join('')+'<div class="muted" style="margin-top:8px">Die Hinweise sind Faustregeln aus den genormten OBD-Werten, keine Werkstattdiagnose.</div>';
+    if(wasLive) this.toggleLive();
+  },
+
+  async readiness(){
+    let d=null; try{ d=OBD.pidData(await this.q('0101'),1,1);}catch(e){}
+    if(!d||d.length<4){ $('readyRes').innerHTML='<div class="note b">Keine Daten.</div>'; return; }
+    const [A,B,C,D]=d, diesel=!!(B&0x08);
+    const rows=[];
+    const add=(name,sup,inc)=>rows.push(`<tr><td>${name}</td><td>${!sup?'<span class="pill na">nicht vorhanden</span>':inc?'<span class="pill no">offen</span>':'<span class="pill ok">abgeschlossen</span>'}</td></tr>`);
+    add('Zündaussetzer',B&0x01,B&0x10); add('Kraftstoffsystem',B&0x02,B&0x20); add('Bauteile (Comprehensive)',B&0x04,B&0x40);
+    const names=diesel? ['NMHC-Katalysator','NOx/SCR','–','Ladedruck','–','Abgassensor','Partikelfilter','AGR/VVT'] : ['Katalysator','Katalysatorheizung','Tankentlüftung (EVAP)','Sekundärluft','Klimaanlage (Kältemittel)','Lambdasonden','Lambdasondenheizung','Abgasrückführung (AGR)'];
+    names.forEach((n,i)=>{ if(n!=='–') add(n,C&(1<<i),D&(1<<i)); });
+    $('readyRes').innerHTML=`<div style="margin-bottom:8px">Motorart: <b>${diesel?'Diesel (Selbstzünder)':'Benziner (Fremdzünder)'}</b> · Warnleuchte: ${A&0x80?'<span class="pill bad">AN</span>':'<span class="pill ok">aus</span>'}</div><table>${rows.join('')}</table>`;
+  },
+
+  async freezeFrame(){
+    const out=[];
+    let r; try{ r=await this.q('020200'); }catch(e){}
+    const dd=r&&OBD.pidData(r,2,2,[0]);
+    if(!dd||dd.length<2||(dd[0]===0&&dd[1]===0)){ $('freezeRes').innerHTML='<div class="note">Kein Freeze Frame gespeichert.</div>'; return; }
+    out.push(`<tr><td>Auslösender Fehler</td><td><span class="code">${OBD.dtcStr(dd[0],dd[1])}</span> ${dtcText(OBD.dtcStr(dd[0],dd[1]))}</td></tr>`);
+    for(const p of [0x04,0x05,0x06,0x07,0x0B,0x0C,0x0D,0x0E,0x0F,0x10,0x11]){
+      if(!this.supp.has(p)) continue;
+      try{ const d=OBD.pidData(await this.q('02'+hex(p)+'00'),2,p,[0]); if(d&&d.length>=(PIDS[p].n2||1)) out.push(`<tr><td>${PIDS[p].n}</td><td><b>${PIDS[p].f(d).toFixed(PIDS[p].dp)}</b> ${PIDS[p].u}</td></tr>`); }catch(e){}
+    }
+    $('freezeRes').innerHTML=`<table>${out.join('')}</table>`;
+  },
+
+  toggleLive(){
+    this.live=!this.live; $('bLive').textContent=this.live?'Stopp':'Start'; $('bRec').disabled=!this.live && !this.rec;
+    if(this.live) this.liveLoop();
+  },
+  async console(){
+    const c=$('cmd').value.trim().toUpperCase().replace(/\s/g,''); if(!c) return;
+    // Blockiert: Mode 04 (nur über Rückfrage), Mode 08 (Stellglieder), UDS-Schreib-/Programmierdienste, STN-Programmierbefehle
+    if(/^(04|08|10|11|14|27|28|2E|2F|31|34|35|36|37|3B|3D)/.test(c) || /^(STP?[A-Z]*W|ATPP|STPP|STFLASH)/.test(c)){ this.log('! Befehl '+c+' ist hier gesperrt (schreibend/steuernd).'); return; }
+    try{ await this.q(c,8000);}catch(e){ this.log('! '+e.message); }
+    $('cmd').value='';
+  },
+  onDisconnect(){ this.live=false; this.link=null; this.enable(false); $('bLive').textContent='Start'; this.setStat('Verbindung getrennt','err'); }
+};
+const hex=n=>n.toString(16).toUpperCase().padStart(2,'0');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function download(name,txt,type){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([txt],{type})); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000); }
+
+/* ===================== UI-Verdrahtung ===================== */
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('act',x===b));
+  document.querySelectorAll('section').forEach(s=>s.classList.toggle('act',s.id===b.dataset.s));
+  if(b.dataset.s==='live') App.draw();
+});
+$('bConnect').onclick=()=>App.connect(false);
+$('bDemo').onclick=()=>App.connect(true);
+$('bDisc').onclick=()=>{ App.live=false; App.link&&App.link.close(); App.onDisconnect(); App.setStat('Nicht verbunden',''); };
+$('bRefreshInfo').onclick=()=>App.readInfo();
+$('bReadDtc').onclick=()=>App.readDtc();
+$('bClearDtc').onclick=()=>App.clearDtc();
+$('mNo').onclick=()=>$('modal').classList.remove('on');
+$('bLive').onclick=()=>App.toggleLive();
+$('bRec').onclick=()=>{ App.rec=!App.rec; if(App.rec) App.recRows=[]; $('bRec').textContent='Aufzeichnung: '+(App.rec?'läuft':'aus'); $('bCsv').disabled=App.rec||!App.recRows.length; };
+$('bCsv').onclick=()=>App.csv();
+$('bPick').onclick=()=>{ const p=$('picker'); p.style.display=p.style.display==='none'?'block':'none'; };
+$('bIdle').onclick=()=>App.idleCheck();
+$('bReady').onclick=()=>App.readiness();
+$('bFreeze').onclick=()=>App.freezeFrame();
+$('bSend').onclick=()=>App.console();
+$('cmd').addEventListener('keydown',e=>{ if(e.key==='Enter') App.console(); });
+$('bLogDl').onclick=()=>download('obd-protokoll.txt',App.logTxt,'text/plain');
+(()=>{
+  const ok=!!(navigator.bluetooth);
+  $('envNote').innerHTML= ok
+    ? 'Bluetooth im Browser verfügbar.'
+    : '<b>Dieser Browser kann nicht per Bluetooth mit dem Adapter sprechen.</b> iPhone/iPad: Seite in der kostenlosen App <b>„Bluefy – Web BLE Browser“</b> öffnen. Mac/Windows/Android: <b>Google Chrome</b> oder Edge verwenden. Die Demo funktioniert überall.';
+  if(!ok){ $('envNote').classList.add('w'); $('bConnect').disabled=true; }
+})();
+if(typeof module!=='undefined') module.exports={OBD,PIDS};
+</script>
+</body>
+</html>
