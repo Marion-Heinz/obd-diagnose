@@ -57,6 +57,8 @@ canvas{width:100%;height:180px;display:block;background:#0b0e12;border-radius:9p
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;z-index:20;padding:20px}
 .modal.on{display:flex}
 .modal .card{max-width:460px}
+.fld{display:block;color:var(--mut);font-size:14px;margin:8px 0}.fld .inp{display:block;margin-top:4px}
+.inp{background:#0b0e12;border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 10px;font-size:15px;width:100%;max-width:240px}
 .prog{height:6px;background:#0b0e12;border-radius:4px;overflow:hidden;margin-top:8px}
 .prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
 .livebar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
@@ -68,13 +70,15 @@ canvas{width:100%;height:180px;display:block;background:#0b0e12;border-radius:9p
 .pgrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;height:calc(100dvh - 215px);min-height:420px;grid-template-rows:repeat(3,1fr)}
 .pgrid.r4{grid-template-rows:1.25fr repeat(3,1fr)}
 .big6 .tile{display:flex;flex-direction:column;justify-content:center;padding:10px 12px}
-.big6 .tile .n{font-size:14px;min-height:0;color:#aab4c1}
+.big6 .tile .n{font-size:13.5px;line-height:1.25;min-height:0;color:#aab4c1}
 .big6 .tile .v{font-size:clamp(34px,11vw,56px)}
 .big6 .tile .u{font-size:16px}
 .big6 .tile .mm{font-size:12px}
 .tile.hero{grid-column:span 2}
 .tile.hero .v{font-size:clamp(52px,17vw,84px)!important}
-.tile.warn .v{color:var(--warn)} .tile.alarm .v{color:var(--bad)}
+.tile.warn .v{color:var(--warn)} .tile.alarm .v{color:var(--bad)} .tile.good .v{color:var(--ok)}
+.txtv{font-size:clamp(17px,5vw,24px);font-weight:650;line-height:1.2;display:block}
+.tile.hero .txtv{font-size:28px}
 .dots{display:flex;justify-content:center;gap:8px;margin:10px 0 4px}
 .dots i{width:9px;height:9px;border-radius:50%;background:#3a4350;display:block}
 .dots i.on{background:var(--acc)}
@@ -91,9 +95,11 @@ canvas{width:100%;height:180px;display:block;background:#0b0e12;border-radius:9p
     <button data-s="verb" class="act">Verbindung</button>
     <button data-s="fehler">Fehlerspeicher</button>
     <button data-s="live">Live-Daten</button>
+    <button data-s="fahrt">Fahrt &amp; Verbrauch</button>
     <button data-s="leerlauf">Leerlauf-Check</button>
     <button data-s="bereit">Bereitschaft</button>
     <button data-s="freeze">Freeze Frame</button>
+    <button data-s="sg">Steuergeräte</button>
     <button data-s="konsole">Konsole</button>
   </nav>
 </header>
@@ -175,6 +181,53 @@ canvas{width:100%;height:180px;display:block;background:#0b0e12;border-radius:9p
   </div>
 </section>
 
+<section id="fahrt">
+  <div class="card">
+    <h2>Fahrtauswertung</h2>
+    <div class="muted" style="margin-top:-4px">Läuft automatisch mit, solange „Live-Daten“ aktiv ist.</div>
+    <div id="tripRes" style="margin-top:10px"><div class="muted">Noch keine Daten. Verbinden und Live-Daten starten.</div></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn pri" id="bTripSave">Fahrt speichern &amp; neu beginnen</button>
+      <button class="btn" id="bTripReset">Zurücksetzen</button>
+    </div>
+    <div id="tripTips" style="margin-top:10px"></div>
+  </div>
+  <div class="card">
+    <h2>Gespeicherte Fahrten</h2>
+    <div id="tripHist" class="muted">Noch keine.</div>
+  </div>
+  <div class="card">
+    <h2>Einstellungen Verbrauchsrechnung</h2>
+    <label class="fld">Kraftstoff<select id="cfgFuel" class="inp"></select></label>
+    <label class="fld">Korrekturfaktor<input id="cfgK" class="inp" type="number" step="0.001" min="0.5" max="1.5"></label>
+    <label class="fld">Hubraum in Litern (nur ohne Luftmassenmesser)<input id="cfgDisp" class="inp" type="number" step="0.1" min="0.6" max="8"></label>
+    <div class="note">Die App errechnet den Verbrauch aus der angesaugten Luftmasse (Luftmassenmesser), dem Lambda-Sollwert und der Schubabschaltung. Kraftstoffdichte und Luftbedarf sind Näherungswerte. <b>Kalibrieren:</b> Nach einer vollen Tankfüllung, die vollständig mit laufender App gefahren wurde: getankte Liter eintragen.</div>
+    <div class="row" style="margin-top:8px"><input id="calTank" class="inp" type="number" step="0.01" placeholder="getankte Liter" style="max-width:160px"><input id="calApp" class="inp" type="number" step="0.01" placeholder="App-Liter seit Volltanken" style="max-width:220px"><button class="btn" id="bCal">Faktor berechnen</button></div>
+    <div id="calRes" class="muted" style="margin-top:6px"></div>
+  </div>
+</section>
+
+<section id="sg">
+  <div class="card">
+    <h2>Steuergeräte-Kennung</h2>
+    <button class="btn pri sgb" id="b09" disabled>Auslesen</button>
+    <div id="r09" style="margin-top:10px"></div>
+  </div>
+  <div class="card">
+    <h2>Ergebnisse der Eigendiagnose (Mode 06)</h2>
+    <p class="muted" style="margin-top:0">Messwerte der letzten Selbsttests mit den Grenzwerten des Steuergeräts – zeigt, wie knapp ein Bauteil (z. B. Katalysator, Lambdasonde) an der Fehlergrenze liegt, bevor die Warnleuchte angeht.</p>
+    <button class="btn pri sgb" id="b06" disabled>Auslesen</button>
+    <div id="r06" style="margin-top:10px"></div>
+  </div>
+  <div class="card">
+    <h2>Modul-Suche</h2>
+    <p class="muted" style="margin-top:0">Ermittelt, welche Steuergeräte des Fahrzeugs auf Anfragen antworten. Es werden ausschließlich lesende bzw. neutrale Anfragen gesendet („Tester anwesend“), nichts wird verändert. Dauer bis etwa 1 Minute.</p>
+    <div class="row"><button class="btn pri sgb" id="bScan" disabled>Suche starten</button><button class="btn" id="bScanStop" style="display:none">Abbrechen</button></div>
+    <div class="prog"><i id="scanProg"></i></div>
+    <div id="rScan" style="margin-top:10px"></div>
+  </div>
+</section>
+
 <section id="konsole">
   <div class="card">
     <h2>Konsole (ELM327/STN-Befehle)</h2>
@@ -218,8 +271,8 @@ const OBD = (() => {
     }
     return null;
   }
-  function supported(raw, base){
-    const d=pidData(raw,1,base); if(!d||d.length<4) return null;
+  function supported(raw, base, mode){
+    const d=pidData(raw,mode||1,base); if(!d||d.length<4) return null;
     const s=[]; for(let i=0;i<32;i++){ if(d[i>>3] & (0x80>>(i&7))) s.push(base+i+1); } return s;
   }
   function dtcStr(a,b){
@@ -249,7 +302,37 @@ const OBD = (() => {
     const s=String.fromCharCode(...bytes.filter(b=>b>=0x30&&b<=0x5A&&!(b>0x39&&b<0x41)));
     return s.length>=17? s.slice(-17) : (s||null);
   }
-  return {clean,messages,pidData,supported,dtcs,vin,dtcStr};
+  function infoBytes(raw,pid){ let b=[]; for(const m of messages(raw)){ if(m[0]===0x49&&m[1]===pid) b=b.concat(m.slice(3)); } return b; }
+  const ascii=b=>String.fromCharCode(...b.filter(x=>x>=0x20&&x<0x7F)).trim();
+  // Mode 06: CAN = Datensätze à 9 Byte (MID TID UASID Wert Min Max), sonst TID CID Wert Grenze
+  function mode06(raw,isCan){
+    const out=[];
+    for(const m of messages(raw)){
+      if(m[0]!==0x46) continue;
+      if(isCan){
+        for(let i=1;i+8<m.length;i+=9){
+          const uas=m[i+2], sg=uas>=0x80, w=(h,l)=>{let v=h*256+l; if(sg&&v>32767)v-=65536; return v;};
+          const val=w(m[i+3],m[i+4]), min=w(m[i+5],m[i+6]), max=w(m[i+7],m[i+8]);
+          out.push({mid:m[i],tid:m[i+1],uas,val,min,max,pass:val>=min&&val<=max});
+        }
+      } else if(m.length>=7){
+        const cid=m[2], val=m[3]*256+m[4], lim=m[5]*256+m[6], isMin=!!(cid&0x80);
+        out.push({tid:m[1],cid:cid&0x7F,val,lim,limType:isMin?'min':'max',pass:isMin?val>=lim:val<=lim});
+      }
+    }
+    return out;
+  }
+  // Antwortende Steuergeräte aus Zeilen mit Kopfzeilen (ATH1)
+  function sources(raw,isCan){
+    const ids=new Set();
+    for(const l0 of clean(raw)){
+      const l=l0.replace(/\s+/g,''); if(!/^[0-9A-F]+$/.test(l)) continue;
+      if(isCan){ if(l.length>=11 && l.length%2===1) ids.add(l.slice(0,3)); else if(l.length>=16) ids.add(l.slice(0,8)); }
+      else if(l.length>=8) ids.add(l.slice(4,6));
+    }
+    return [...ids];
+  }
+  return {clean,messages,pidData,supported,dtcs,vin,dtcStr,infoBytes,ascii,mode06,sources};
 })();
 
 /* ===================== PID-Definitionen (SAE J1979) ===================== */
@@ -293,16 +376,109 @@ const PIDS = {
   0x4D:{n:'Laufzeit mit Warnleuchte an',u:'min',f:d=>d[0]*256+d[1],dp:0,n2:2},
   0x5C:{n:'Motoröltemperatur',u:'°C',f:d=>d[0]-40,dp:0},
   0x5E:{n:'Kraftstoffverbrauch (ECU)',u:'l/h',f:d=>(d[0]*256+d[1])/20,dp:2,n2:2},
+  0x03:{n:'Gemischregelung',u:'',f:d=>d[0],dp:0,txt:v=>({1:'offen (Motor kalt)',2:'geregelt (Lambda)',4:'offen (Schub/Volllast)',8:'offen (Störung)',16:'geregelt (Sondenfehler)'}[v]||'–')},
+  0x22:{n:'Kraftstoffdruck rel. (Rail)',u:'kPa',f:d=>(d[0]*256+d[1])*0.079,dp:1,n2:2},
+  0x23:{n:'Kraftstoffdruck (Rail)',u:'kPa',f:d=>(d[0]*256+d[1])*10,dp:0,n2:2},
+  0x24:{n:'Breitbandsonde S1 Lambda',u:'λ',f:d=>(d[0]*256+d[1])*2/65536,dp:3,n2:4},
+  0x25:{n:'Breitbandsonde S2 Lambda',u:'λ',f:d=>(d[0]*256+d[1])*2/65536,dp:3,n2:4},
+  0x2C:{n:'AGR Sollwert',u:'%',f:d=>pct(d[0]),dp:1},
+  0x2D:{n:'AGR Abweichung',u:'%',f:d=>trim(d[0]),dp:1},
+  0x2E:{n:'Tankentlüftung Sollwert',u:'%',f:d=>pct(d[0]),dp:1},
+  0x32:{n:'Tankentlüftung Dampfdruck',u:'Pa',f:d=>{let v=d[0]*256+d[1]; if(v>32767)v-=65536; return v/4;},dp:1,n2:2},
+  0x34:{n:'Breitbandsonde S1 Lambda (Strom)',u:'λ',f:d=>(d[0]*256+d[1])*2/65536,dp:3,n2:4},
+  0x35:{n:'Breitbandsonde S2 Lambda (Strom)',u:'λ',f:d=>(d[0]*256+d[1])*2/65536,dp:3,n2:4},
+  0x3D:{n:'Katalysatortemperatur B2S1',u:'°C',f:d=>(d[0]*256+d[1])/10-40,dp:0,n2:2},
+  0x3E:{n:'Katalysatortemperatur B1S2',u:'°C',f:d=>(d[0]*256+d[1])/10-40,dp:0,n2:2},
+  0x3F:{n:'Katalysatortemperatur B2S2',u:'°C',f:d=>(d[0]*256+d[1])/10-40,dp:0,n2:2},
+  0x48:{n:'Drosselklappe C absolut',u:'%',f:d=>pct(d[0]),dp:1},
+  0x4B:{n:'Fahrpedal F',u:'%',f:d=>pct(d[0]),dp:1},
+  0x4E:{n:'Zeit seit Fehlerlöschung',u:'min',f:d=>d[0]*256+d[1],dp:0,n2:2},
+  0x51:{n:'Kraftstoffart (ECU)',u:'',f:d=>d[0],dp:0,txt:v=>({1:'Benzin',2:'Methanol',3:'Ethanol',4:'Diesel',5:'Autogas',6:'Erdgas'}[v]||'Code '+v)},
+  0x52:{n:'Ethanolanteil',u:'%',f:d=>pct(d[0]),dp:0},
+  0x53:{n:'Tankentlüftung Druck abs.',u:'kPa',f:d=>(d[0]*256+d[1])/200,dp:2,n2:2},
+  0x59:{n:'Kraftstoffdruck abs. (Rail)',u:'kPa',f:d=>(d[0]*256+d[1])*10,dp:0,n2:2},
+  0x5A:{n:'Fahrpedal relativ',u:'%',f:d=>pct(d[0]),dp:1},
+  0x5D:{n:'Einspritzbeginn',u:'°',f:d=>(d[0]*256+d[1])/128-210,dp:1,n2:2},
+  0x61:{n:'Fahrerwunsch-Moment',u:'%',f:d=>d[0]-125,dp:0},
+  0x62:{n:'Ist-Moment',u:'%',f:d=>d[0]-125,dp:0},
+  0x63:{n:'Referenz-Drehmoment',u:'Nm',f:d=>d[0]*256+d[1],dp:0,n2:2},
+};
+/* Berechnete Werte (Bordcomputer) – IDs ab 0x1000 */
+const CALC={
+  0x1001:{n:'Verbrauch momentan',u:'l/100 km',dp:1},
+  0x1002:{n:'Verbrauch pro Stunde',u:'l/h',dp:2},
+  0x1003:{n:'Ø dieser Fahrt',u:'l/100 km',dp:1},
+  0x1004:{n:'Verbraucht',u:'l',dp:2},
+  0x1005:{n:'Strecke',u:'km',dp:1},
+  0x1006:{n:'Betriebszustand',u:'',dp:0,txt:v=>['Normalbetrieb','Schubabschaltung – 0 l','Anreicherung (Volllast)','Kaltstart-Anreicherung','Leerlauf'][v]||'–'},
+};
+const DEF=p=>PIDS[p]||CALC[p];
+
+/* ===================== Bordcomputer Verbrauch ===================== */
+// Kraftstoffwerte: stöchiometrisches Luft-Kraftstoff-Verhältnis (Masse) und Dichte – Näherungswerte, per Kalibrierfaktor korrigierbar
+const FUELS={E5:{n:'Super / Super Plus (E5)',afr:14.4,rho:0.745},E10:{n:'Super E10',afr:14.1,rho:0.750}};
+const store={get(k,d){try{const v=localStorage.getItem(k);return v===null?d:JSON.parse(v);}catch(e){return d;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
+const Fuel={
+  cfg:Object.assign({fuel:'E5',k:1.0,disp:2.0,ve:0.85},store.get('obd_fuelcfg',{})),
+  last:{}, tPrev:null, trip:null,
+  saveCfg(){ store.set('obd_fuelcfg',this.cfg); },
+  newTrip(){ this.trip={start:Date.now(),time:0,dist:0,liters:0,idleT:0,idleL:0,fcT:0,fcKm:0,wotT:0,rpmT:[0,0,0,0],moveT:0}; this.tPrev=null; },
+  can(s){ return s.has(0x0D)&&s.has(0x0C)&&(s.has(0x10)||(s.has(0x0B)&&s.has(0x0F))); },
+  pids(s,cyc){
+    const b=[0x0D,0x0C]; if(s.has(0x10)) b.push(0x10); else b.push(0x0B,0x0F);
+    if(s.has(0x03)) b.push(0x03);
+    if(cyc%3===0){ [0x44,0x04,0x11].forEach(p=>s.has(p)&&b.push(p)); }
+    return b;
+  },
+  airGs(L){
+    if(L[0x10]!=null) return L[0x10];
+    if(L[0x0B]==null||L[0x0F]==null||L[0x0C]==null) return null;
+    // Speed-Density: m = p·V·VE·n/120 / (R·T)
+    return L[0x0B]*1000*(this.cfg.disp/1000)*this.cfg.ve*(L[0x0C]/120)/(287.05*(L[0x0F]+273.15))*1000;
+  },
+  update(vals,tMs){
+    Object.assign(this.last,vals); const L=this.last;
+    if(!this.trip) this.newTrip();
+    const air=this.airGs(L), spd=L[0x0D], rpm=L[0x0C];
+    if(air==null||spd==null||rpm==null) return {};
+    const F=FUELS[this.cfg.fuel]||FUELS.E5;
+    const load=L[0x04]!=null?L[0x04]:(L[0x11]!=null?L[0x11]:null);
+    const st=L[0x03];
+    let mode=0;
+    if(rpm<300){ mode=0; }
+    else if(st===4 && spd>5 && rpm>900 && load!=null && load<20) mode=1;          // Schubabschaltung
+    else if(st===4) mode=2;                                                          // Anreicherung unter Last
+    else if(st===1) mode=3;                                                          // Kaltstart
+    else if(spd<=2) mode=4;                                                          // Leerlauf
+    const lam=(L[0x44]!=null && L[0x44]>0.5 && L[0x44]<1.5)? L[0x44] : 1;
+    const lh = (mode===1||rpm<300) ? 0 : air/(F.afr*lam)*3600/(F.rho*1000)*this.cfg.k;
+    const l100 = spd>=5 ? lh/spd*100 : null;
+    const T=this.trip;
+    if(this.tPrev!=null){
+      const dt=(tMs-this.tPrev)/1000;
+      if(dt>0 && dt<5){
+        const km=spd*dt/3600, l=lh*dt/3600;
+        T.time+=dt; T.dist+=km; T.liters+=l;
+        if(spd<=2 && rpm>300){ T.idleT+=dt; T.idleL+=l; } else if(spd>2) T.moveT+=dt;
+        if(mode===1){ T.fcT+=dt; T.fcKm+=km; }
+        if(load!=null && load>=80) T.wotT+=dt;
+        if(spd>2) T.rpmT[rpm<2000?0:rpm<2500?1:rpm<3000?2:3]+=dt;
+      }
+    }
+    this.tPrev=tMs;
+    return {0x1001:l100,0x1002:lh,0x1003:T.dist>0.2?T.liters/T.dist*100:null,0x1004:T.liters,0x1005:T.dist,0x1006:mode};
+  }
 };
 const PAGES=[
   {t:'Wichtigste Werte', hero:0x0C, p:[0x0C,0x0D,0x05,0x42,0x04,0x11,0x5C]},
-  {t:'Gemisch & Lambda', p:[0x06,0x07,0x14,0x15,0x10,0x0B,0x08,0x09,0x44]},
+  {t:'Verbrauch & Fahrt', hero:0x1001, p:[0x1001,0x1002,0x1006,0x1003,0x1004,0x1005,0x03]},
+  {t:'Gemisch & Lambda', p:[0x06,0x07,0x14,0x15,0x10,0x0B,0x08,0x09,0x44,0x24,0x34,0x25,0x35]},
   {t:'Luft & Zündung', p:[0x0E,0x0F,0x46,0x33,0x45,0x4C,0x49,0x0A]},
-  {t:'Sonstiges', p:[0x2F,0x1F,0x31,0x21,0x30,0x3C,0x43,0x5E,0x4D,0x16,0x18,0x19,0x47,0x4A]}
+  {t:'Sonstiges', p:[0x2F,0x1F,0x31,0x21,0x30,0x4E,0x3C,0x3E,0x43,0x5E,0x4D,0x51,0x52,0x16,0x18,0x19,0x47,0x4A,0x2C,0x2D,0x2E,0x32,0x53,0x22,0x23,0x59,0x5A,0x5D,0x61,0x62,0x63,0x48,0x4B,0x3D,0x3F]}
 ];
 const MAXPERPAGE=6;
 // Grenzwerte zur farblichen Hervorhebung (nur Orientierung)
-const ALERT={0x05:v=>v>=110?'alarm':v>=103?'warn':'',0x42:v=>v<11.8?'alarm':v<12.6||v>15?'warn':'',0x06:v=>Math.abs(v)>=20?'warn':'',0x07:v=>Math.abs(v)>=10?'warn':''};
+const ALERT={0x1006:v=>v===1?'good':v===2||v===3?'warn':'',0x05:v=>v>=110?'alarm':v>=103?'warn':'',0x42:v=>v<11.8?'alarm':v<12.6||v>15?'warn':'',0x06:v=>Math.abs(v)>=20?'warn':'',0x07:v=>Math.abs(v)>=10?'warn':''};
 
 /* Generische SAE-J2012-Codes (Auswahl, Bedeutung herstellerübergreifend). Herstellerspezifische Codes (P1xxx) sind nicht hinterlegt. */
 const DTC_TXT={
@@ -378,39 +554,55 @@ class BleLink{
 
 /* ===================== Transport: Simulator (Demo) ===================== */
 class SimLink{
-  constructor(){ this.t0=Date.now(); this.dtc=['0171','0507']; this.name='Demo-Simulator'; }
+  constructor(){ this.t0=Date.now(); this.dtc=['0171','0507']; this.name='Demo-Simulator'; this.can=/sim=can/.test(location.search); this.h=false; this.sh='7DF'; }
   async open(){ await new Promise(r=>setTimeout(r,300)); }
   close(){}
+  bm(list,base){ const b=[0,0,0,0]; list.forEach(p=>{ const i=p-base-1; if(i>=0&&i<32) b[i>>3]|=0x80>>(i&7); }); return b.map(x=>x.toString(16).toUpperCase().padStart(2,'0')).join(' '); }
   async send(cmd){
-    await new Promise(r=>setTimeout(r,25));
+    await new Promise(r=>setTimeout(r,20));
     const c=cmd.replace(/\s/g,'').toUpperCase(), t=(Date.now()-this.t0)/1000;
     const h=n=>Math.max(0,Math.min(255,Math.round(n))).toString(16).toUpperCase().padStart(2,'0');
     const h2=n=>{n=Math.max(0,Math.min(65535,Math.round(n)));return h(n>>8)+' '+h(n&255);};
-    const R=s=>s+'\r\r>';
+    const R=x=>x+'\r\r>';
     if(c.startsWith('AT')){
       if(c==='ATZ') return R('\rELM327 v1.4b');
       if(c==='ATI') return R('ELM327 v1.4b');
       if(c==='ATRV') return R((13.9+Math.sin(t)*.05).toFixed(1)+'V');
-      if(c==='ATDPN') return R('A3');
-      if(c==='ATDP') return R('AUTO, ISO 9141-2');
+      if(c==='ATDPN') return R(this.can?'A6':'A3');
+      if(c==='ATDP') return R(this.can?'AUTO, ISO 15765-4 (CAN 11/500)':'AUTO, ISO 9141-2');
+      if(c==='ATH1') this.h=true; if(c==='ATH0'||c==='ATD') this.h=false;
+      if(c.startsWith('ATSH')) this.sh=c.slice(4);
       return R('OK');
     }
     if(c==='STI') return R('?');
-    const rpm=1050+Math.sin(t/3)*30, cool=Math.min(88,60+t*2);
+    // Fahrprofil: 0–20 s Leerlauf, danach Fahrt mit Beschleunigen/Rollen
+    const ph=t<20?-1:Math.sin((t-20)/9);
+    const spd=t<20?0:Math.max(0,55+40*ph);
+    const decel=t>=20 && Math.cos((t-20)/9)<-0.5 && spd>15;
+    const rpm=t<20?780+Math.sin(t)*25:(decel?1500+spd*18:900+spd*30);
+    const load=t<20?22:decel?8:30+Math.max(0,Math.cos((t-20)/9))*55;
+    const cool=Math.min(88,60+t*2), maf=t<20?2.6:decel?3:rpm*load/100*0.012+1.2;
+    if(c==='3E00'){ const ok=['7E0','7E1','7B0','7C0','750','780']; return R(this.can&&ok.includes(this.sh)? (parseInt(this.sh,16)+8).toString(16).toUpperCase()+' 02 7E 00' : 'NO DATA'); }
+    const S1=[0x01,0x03,0x04,0x05,0x06,0x07,0x0B,0x0C,0x0D,0x0E,0x0F,0x10,0x11,0x13,0x14,0x15,0x1C,0x1F,0x20],S2=[0x21,0x2E,0x2F,0x30,0x31,0x33,0x3C,0x40],S3=[0x42,0x44,0x46];
+    if(c==='0100'){ const d='41 00 '+this.bm(S1,0); if(!this.h) return R(d); return R(this.can? '7E8 06 '+d+'\r7E9 06 41 00 98 18 80 01' : '48 6B 10 '+d+' A1\r48 6B 18 41 00 98 18 80 00 3C'); }
     const map={
-      '0100':'41 00 BE 3E B8 11','0120':'41 20 80 01 80 01','0140':'41 40 40 00 00 00',
-      '0101':'41 01 82 07 65 04','0104':'41 04 '+h(22*2.55),'0105':'41 05 '+h(cool+40),'0106':'41 06 '+h(128+Math.sin(t)*6),
-      '0107':'41 07 '+h(128+16),'010B':'41 0B '+h(33),'010C':'41 0C '+h2(rpm*4),'010D':'41 0D 00','010E':'41 0E '+h((8+64)*2),
-      '010F':'41 0F '+h(24+40),'0110':'41 10 '+h2(3.1*100),'0111':'41 11 '+h(14*2.55),'0113':'41 13 03',
+      '0120':'41 20 '+this.bm(S2,0x20),'0140':'41 40 '+this.bm(S3,0x40),
+      '0101':'41 01 82 07 65 04','0103':'41 03 '+(cool<70?'01':decel||load>80?'04':'02')+' 00','0104':'41 04 '+h(load*2.55),'0105':'41 05 '+h(cool+40),'0106':'41 06 '+h(128+Math.sin(t)*6),
+      '0107':'41 07 '+h(128+6),'010B':'41 0B '+h(25+load*0.6),'010C':'41 0C '+h2(rpm*4),'010D':'41 0D '+h(spd),'010E':'41 0E '+h((8+64)*2),
+      '010F':'41 0F '+h(24+40),'0110':'41 10 '+h2(maf*100),'0111':'41 11 '+h((decel?0:load*0.5)*2.55),'0113':'41 13 03',
       '0114':'41 14 '+h(80+Math.sin(t*4)*70)+' FF','0115':'41 15 '+h(140)+' FF','011C':'41 1C 06','011F':'41 1F '+h2(t),'0121':'41 21 00 2A',
-      '0130':'41 30 03','0131':'41 31 00 54','0133':'41 33 '+h(99),'0142':'41 42 '+h2(13900),
+      '012E':'41 2E '+h(20),'0130':'41 30 03','0131':'41 31 00 54','0133':'41 33 '+h(99),'013C':'41 3C '+h2((520+40)*10),'012F':'41 2F '+h(62*2.55),
+      '0142':'41 42 '+h2(13900),'0144':'41 44 '+h2((load>80?0.88:1)*32768),'0146':'41 46 '+h(8+40),
       '0902':'49 02 01 00 00 00 4A\r49 02 02 54 4D 42 45\r49 02 03 33 31 56\r49 02 04 30 30 39 32\r49 02 05 38 37 36 35',
+      '0900':'49 00 55 40 00 00','0904':'49 04 01 33 37 39 36\r49 04 02 36 30 30 30\r49 04 03 00 00 00 00\r49 04 04 00 00 00 00','0906':'49 06 01 1A 2B 3C 4D',
       '0200':'42 00 00 7E 00 00 00','020200':'42 02 00 01 71','020400':'42 04 00 '+h(25*2.55),'020500':'42 05 00 '+h(85+40),
       '020600':'42 06 00 '+h(128+20),'020700':'42 07 00 '+h(128+15),'020C00':'42 0C 00 '+h2(780*4),'020D00':'42 0D 00 00',
       '020B00':'42 0B 00 '+h(30),'020F00':'42 0F 00 '+h(30+40),'021100':'42 11 00 '+h(13*2.55),
     };
-    if(c==='03') return R(this.dtc.length? '43 '+this.dtc.map(d=>d.match(/../g).join(' ')).join(' ')+' 00 00' : '43 00 00 00 00 00 00');
-    if(c==='07') return R('47 01 33 00 00 00 00');
+    if(this.can){ Object.assign(map,{'0600':'46 00 C0 00 00 01','0620':'46 20 80 00 00 00','0601':'46 01 01 0B 01 C2 00 C8 03 84','0602':'46 02 01 0B 02 58 00 64 03 20','0621':'46 21 01 01 00 E6 00 00 01 00'}); }
+    else { Object.assign(map,{'0600':'46 00 C0 00 00 00','0601':'46 01 01 01 90 01 F4','0602':'46 02 81 00 64 00 32'}); }
+    if(c==='03') return R(this.can? (this.dtc.length?'43 '+h(this.dtc.length)+' '+this.dtc.map(d=>d.match(/../g).join(' ')).join(' '):'43 00') : (this.dtc.length? '43 '+this.dtc.map(d=>d.match(/../g).join(' ')).join(' ')+' 00 00' : '43 00 00 00 00 00 00'));
+    if(c==='07') return R(this.can?'47 01 01 33':'47 01 33 00 00 00 00');
     if(c==='0A') return R('NO DATA');
     if(c==='04'){ this.dtc=[]; return R('44'); }
     return R(map[c]||'NO DATA');
@@ -433,7 +625,7 @@ const App={
   log(s){ this.logTxt+=s+'\n'; const el=$('log'); el.textContent+=s+'\n'; if(el.textContent.length>60000) el.textContent=el.textContent.slice(-40000); el.scrollTop=el.scrollHeight; },
   setStat(txt,cls){ $('stat').textContent=txt; $('dot').className='dot '+(cls||''); },
   prog(p){ $('prog').style.width=(p*100)+'%'; },
-  enable(on){ ['bReadDtc','bClearDtc','bLive','bIdle','bReady','bFreeze','bSend','bRefreshInfo','bDisc'].forEach(id=>$(id).disabled=!on); $('bConnect').disabled=on; $('bDemo').disabled=on; },
+  enable(on){ ['b09','b06','bScan','bReadDtc','bClearDtc','bLive','bIdle','bReady','bFreeze','bSend','bRefreshInfo','bDisc'].forEach(id=>$(id).disabled=!on); $('bConnect').disabled=on; $('bDemo').disabled=on; },
 
   async connect(demo){
     try{
@@ -455,7 +647,7 @@ const App={
     const r=await this.q('0100',15000);
     if(!OBD.supported(r,0)){ throw new Error('Keine Antwort vom Fahrzeug. Zündung an? ('+OBD.clean(r).join(' ')+')'); }
     this.prog(.6);
-    const dpn=OBD.clean(await this.q('ATDPN'))[0]||'';
+    const dpn=OBD.clean(await this.q('ATDPN'))[0]||''; this.dpn=dpn;
     const pn=parseInt(dpn.replace('A',''),16); this.isCan=pn>=6&&pn<=12;
     await this.readSupported(r); this.prog(.8);
     this.enable(true);
@@ -472,6 +664,7 @@ const App={
     }
     const known=[...this.supp].filter(p=>PIDS[p]);
     $('suppList').innerHTML = known.length? known.map(p=>`<span class="pill na" style="margin:2px">${PIDS[p].n}</span>`).join(' ') : 'Keine bekannten Messwerte gemeldet.';
+    this.fuelOk=Fuel.can(this.supp);
     this.buildTiles();
   },
   async readInfo(){
@@ -514,7 +707,7 @@ const App={
     // Seiten aus unterstützten Werten bilden; Überzähliges wandert auf die nächste Seite
     const used=new Set(); this.pages=[];
     for(const pg of PAGES){
-      let list=pg.p.filter(p=>this.supp.has(p)&&PIDS[p]&&!used.has(p));
+      let list=pg.p.filter(p=>(p>=0x1000? this.fuelOk : this.supp.has(p))&&DEF(p)&&!used.has(p));
       while(list.length){
         const n=(pg.hero&&list[0]===pg.hero&&!this.pages.some(x=>x.t===pg.t))?MAXPERPAGE+1:MAXPERPAGE;
         const chunk=list.slice(0,n); list=list.slice(n); chunk.forEach(p=>used.add(p));
@@ -525,7 +718,7 @@ const App={
     const rest=[...this.supp].filter(p=>PIDS[p]&&!used.has(p));
     for(let i=0;i<rest.length;i+=MAXPERPAGE) this.pages.push({t:'Weitere Werte',p:rest.slice(i,i+MAXPERPAGE)});
     $('pager').innerHTML=this.pages.map((pg,i)=>`<div class="page" data-i="${i}"><h3>${pg.t}</h3><div class="pgrid big6${pg.hero?' r4':''}">${
-      pg.p.map(p=>`<div class="tile${p===pg.hero?' hero':''}" data-p="${p}" id="t${p}"><div class="n">${PIDS[p].n}</div><div class="v" id="v${p}">–<span class="u">${PIDS[p].u}</span></div><div class="mm" id="m${p}">&nbsp;</div></div>`).join('')
+      pg.p.map(p=>`<div class="tile${p===pg.hero?' hero':''}" data-p="${p}" id="t${p}"><div class="n">${DEF(p).n}</div><div class="v" id="v${p}">–<span class="u">${DEF(p).u}</span></div><div class="mm" id="m${p}">&nbsp;</div></div>`).join('')
     }</div></div>`).join('');
     $('dots').innerHTML=this.pages.map((_,i)=>`<i class="${i===0?'on':''}"></i>`).join('');
     this.curPage=0;
@@ -537,30 +730,41 @@ const App={
     if(!d||d.length<(PIDS[p].n2||1)) return null; return PIDS[p].f(d);
   },
   async liveLoop(){
-    let n=0,t0=performance.now();
+    let n=0,t0=performance.now(),cyc=0;
     while(this.live && this.link){
-      const row={t:new Date().toISOString()};
       const pg=this.pages[this.curPage]||this.pages[0]; if(!pg){ await sleep(300); continue; }
-      const list=this.rec? this.pages.flatMap(x=>x.p) : pg.p;
+      let list=this.rec? this.pages.flatMap(x=>x.p) : pg.p.slice();
+      if(this.fuelOk) list=Fuel.pids(this.supp,cyc).concat(list);
+      list=[...new Set(list)].filter(p=>p<0x1000 && this.supp.has(p));
+      const row={t:new Date().toISOString()}, vals={};
       for(const p of list){
         if(!this.live) break;
         let v=null; try{ v=await this.readPid(p);}catch(e){}
         if(v===null) continue;
-        row[p]=v; n++;
-        const st=this.stats[p]||(this.stats[p]={min:v,max:v}); st.min=Math.min(st.min,v); st.max=Math.max(st.max,v);
-        const H=this.hist[p]||(this.hist[p]=[]); H.push(v); if(H.length>300) H.shift();
-        const el=$('v'+p); if(el) el.innerHTML=v.toFixed(PIDS[p].dp)+`<span class="u">${PIDS[p].u}</span>`;
-        const mm=$('m'+p); if(mm) mm.textContent=`min ${st.min.toFixed(PIDS[p].dp)} · max ${st.max.toFixed(PIDS[p].dp)}`;
-        const tl=$('t'+p); if(tl){ tl.classList.remove('warn','alarm'); const c=ALERT[p]&&ALERT[p](v); if(c) tl.classList.add(c); }
-        if(p===this.chartPid && $('chartModal').classList.contains('on')) this.draw();
+        vals[p]=v; row[p]=v; n++; this.show(p,v);
       }
+      if(this.fuelOk){ const c=Fuel.update(vals,performance.now()); for(const k in c){ this.show(+k,c[k]); if(c[k]!=null) row[k]=c[k]; } }
       if(this.rec) this.recRows.push(row);
-      const dt=(performance.now()-t0)/1000; if(dt>2){ $('rate').textContent=(n/dt).toFixed(1)+' Werte/s'+(this.rec?` · ${this.recRows.length} Zeilen aufgezeichnet`:''); n=0;t0=performance.now(); }
+      cyc++;
+      const dt=(performance.now()-t0)/1000; if(dt>2){ $('rate').textContent=(n/dt).toFixed(1)+' Werte/s'+(this.rec?` · ${this.recRows.length} Zeilen`:''); n=0;t0=performance.now(); this.tripView(); }
     }
+  },
+  show(p,v){
+    const D=DEF(p); if(!D) return;
+    const el=$('v'+p), mm=$('m'+p), tl=$('t'+p);
+    if(v===null||v===undefined||Number.isNaN(v)){ if(el) el.innerHTML='–<span class="u">'+D.u+'</span>'; if(p===0x1001&&mm) mm.textContent='im Stand: siehe l/h'; return; }
+    if(!D.txt){
+      const st=this.stats[p]||(this.stats[p]={min:v,max:v}); st.min=Math.min(st.min,v); st.max=Math.max(st.max,v);
+      const H=this.hist[p]||(this.hist[p]=[]); H.push(v); if(H.length>300) H.shift();
+      if(el) el.innerHTML=v.toFixed(D.dp)+`<span class="u">${D.u}</span>`;
+      if(mm) mm.textContent=`min ${st.min.toFixed(D.dp)} · max ${st.max.toFixed(D.dp)}`;
+    } else if(el){ el.innerHTML=`<span class="txtv">${D.txt(v)}</span>`; }
+    if(tl){ tl.classList.remove('warn','alarm','good'); const c=ALERT[p]&&ALERT[p](v); if(c) tl.classList.add(c); }
+    if(p===this.chartPid && $('chartModal').classList.contains('on')) this.draw();
   },
   draw(){
     const c=$('chart'), g=c.getContext('2d'), W=c.width, Hh=c.height, d=this.hist[this.chartPid]||[];
-    const P=PIDS[this.chartPid]; if(!P) return; $('chartTitle').textContent=P.n+' ('+P.u+')';
+    const P=DEF(this.chartPid); if(!P||P.txt) return; $('chartTitle').textContent=P.n+' ('+P.u+')';
     g.clearRect(0,0,W,Hh); if(d.length<2) return;
     let mn=Math.min(...d), mx=Math.max(...d); if(mx-mn<1e-6){mx+=1;mn-=1;} const pad=(mx-mn)*.1; mn-=pad; mx+=pad;
     g.strokeStyle='#2c3440'; g.lineWidth=1; g.fillStyle='#8f9aa8'; g.font='22px sans-serif';
@@ -570,8 +774,8 @@ const App={
   },
   csv(){
     const cols=[...new Set(this.recRows.flatMap(r=>Object.keys(r).filter(k=>k!=='t')))].map(Number);
-    const head=['Zeit'].concat(cols.map(p=>`${PIDS[p].n} [${PIDS[p].u}]`)).join(';');
-    const body=this.recRows.map(r=>[r.t].concat(cols.map(p=>r[p]===undefined?'':String(r[p].toFixed(PIDS[p].dp)).replace('.',','))).join(';')).join('\n');
+    const head=['Zeit'].concat(cols.map(p=>`${DEF(p).n} [${DEF(p).u}]`)).join(';');
+    const body=this.recRows.map(r=>[r.t].concat(cols.map(p=>r[p]===undefined?'':String(r[p].toFixed(DEF(p).dp)).replace('.',','))).join(';')).join('\n');
     download('obd-aufzeichnung-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.csv','﻿'+head+'\n'+body,'text/csv');
   },
 
@@ -630,7 +834,106 @@ const App={
     $('freezeRes').innerHTML=`<table>${out.join('')}</table>`;
   },
 
+  tripView(){
+    const T=Fuel.trip; if(!T||T.time<1){ return; }
+    const f=(v,d)=>v.toFixed(d).replace('.',','), hm=s=>{s=Math.round(s);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+' min';};
+    const pctT=x=>T.time?x/T.time*100:0;
+    const rows=[
+      ['Fahrzeit',hm(T.time)],['Strecke',f(T.dist,1)+' km'],['Verbraucht',f(T.liters,2)+' l'],
+      ['Ø Verbrauch',T.dist>0.2?f(T.liters/T.dist*100,1)+' l/100 km':'– (Strecke zu kurz)'],
+      ['Leerlauf',hm(T.idleT)+' ('+f(pctT(T.idleT),0)+' %) · '+f(T.idleL,2)+' l'],
+      ['Schubabschaltung',hm(T.fcT)+' · '+f(T.fcKm,1)+' km ohne Verbrauch'],
+      ['Volllast (Last ≥ 80 %)',hm(T.wotT)],
+    ];
+    const mv=T.rpmT.reduce((a,b)=>a+b,0)||1, lab=['< 2000','2000–2500','2500–3000','> 3000'];
+    const bars=T.rpmT.map((x,i)=>`<div style="display:flex;align-items:center;gap:8px;font-size:13.5px;margin:3px 0"><span style="width:86px;color:var(--mut)">${lab[i]} 1/min</span><span style="flex:1;background:#0b0e12;border-radius:4px;height:12px;overflow:hidden"><i style="display:block;height:100%;width:${x/mv*100}%;background:${i<2?'var(--ok)':i<3?'var(--warn)':'var(--bad)'}"></i></span><span style="width:40px;text-align:right">${f(x/mv*100,0)} %</span></div>`).join('');
+    $('tripRes').innerHTML=`<table>${rows.map(r=>`<tr><td>${r[0]}</td><td><b>${r[1]}</b></td></tr>`).join('')}</table><div style="margin-top:10px" class="muted">Drehzahl während der Fahrt:</div>${bars}`;
+    const tips=[];
+    if(T.time>120 && pctT(T.idleT)>15) tips.push(['w',`${f(pctT(T.idleT),0)} % der Zeit im Leerlauf, dabei ${f(T.idleL,2)} l verbraucht. Bei längeren Halten den Motor abstellen.`]);
+    if(T.moveT>120 && T.rpmT[3]/mv>0.1) tips.push(['w',`${f(T.rpmT[3]/mv*100,0)} % der Fahrzeit über 3000 1/min. Früher hochschalten senkt den Verbrauch.`]);
+    if(T.moveT>300 && T.fcT/T.moveT<0.05) tips.push(['n',`Schubabschaltung nur ${f(T.fcT/T.moveT*100,0)} % der Fahrzeit. Vor Ampeln und Ortseingängen früher vom Gas gehen und im eingelegten Gang rollen lassen – dann wird kein Kraftstoff eingespritzt.`]);
+    if(T.moveT>120 && T.wotT/T.moveT>0.05) tips.push(['w',`${f(T.wotT/T.moveT*100,0)} % der Fahrzeit mit Volllast. Bei Volllast reichert das Steuergerät das Gemisch an – das kostet überproportional Kraftstoff.`]);
+    if(!tips.length && T.moveT>300) tips.push(['g','Keine Auffälligkeiten in dieser Fahrt.']);
+    $('tripTips').innerHTML=tips.map(t=>`<div class="note ${t[0]==='n'?'':t[0]}">${t[1]}</div>`).join('');
+  },
+  tripHist(){
+    const H=store.get('obd_trips',[]);
+    if(!H.length){ $('tripHist').innerHTML='Noch keine.'; return; }
+    const f=(v,d)=>v.toFixed(d).replace('.',',');
+    $('tripHist').innerHTML='<table><tr><th>Datum</th><th>km</th><th>l</th><th>l/100</th><th>Leerl.</th></tr>'+H.slice().reverse().map(t=>`<tr><td>${new Date(t.start).toLocaleDateString('de-DE')} ${new Date(t.start).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}</td><td>${f(t.dist,1)}</td><td>${f(t.liters,2)}</td><td><b>${t.dist>0.2?f(t.liters/t.dist*100,1):'–'}</b></td><td>${t.time?f(t.idleT/t.time*100,0):0} %</td></tr>`).join('')+'</table><div class="row" style="margin-top:8px"><button class="btn" id="bHistCsv">Als CSV exportieren</button></div>';
+    $('bHistCsv').onclick=()=>download('fahrten.csv','\ufeffDatum;Strecke km;Liter;l/100 km;Leerlauf %;Schub km\n'+H.map(t=>[new Date(t.start).toLocaleString('de-DE'),f(t.dist,2),f(t.liters,3),t.dist>0.2?f(t.liters/t.dist*100,2):'',t.time?f(t.idleT/t.time*100,1):0,f(t.fcKm,2)].join(';')).join('\n'),'text/csv');
+  },
+  saveTrip(){
+    const T=Fuel.trip; if(T && T.time>10){ const H=store.get('obd_trips',[]); H.push(T); while(H.length>50) H.shift(); store.set('obd_trips',H); }
+    Fuel.newTrip(); $('tripRes').innerHTML='<div class="muted">Neue Fahrt begonnen.</div>'; $('tripTips').innerHTML=''; this.tripHist();
+  },
+  async stopLiveFor(fn){ const was=this.live; if(was){ this.toggleLive(); await this.busy; } try{ await fn(); } finally { if(was) this.toggleLive(); } },
+  async mode09(){
+    const el=$('r09'); el.innerHTML='<div class="muted">Lese …</div>';
+    const rows=[]; let sup=null;
+    try{ sup=OBD.supported(await this.q('0900',6000),0,9); }catch(e){}
+    const has=p=>!sup||sup.includes(p);
+    const get=async p=>{ try{ return OBD.infoBytes(await this.q('09'+hex(p),8000),p);}catch(e){ return []; } };
+    if(has(2)){ try{ rows.push(['Fahrgestellnummer',OBD.vin(await this.q('0902',8000))||'–']); }catch(e){} }
+    if(has(4)){ const b=await get(4); const ids=[]; for(let i=0;i<b.length;i+=16){ const t=OBD.ascii(b.slice(i,i+16)); if(t) ids.push(t);} rows.push(['Software-Kennung (CALID)',ids.join('<br>')||'–']); }
+    if(has(6)){ const b=await get(6); const c=[]; for(let i=0;i+3<b.length;i+=4) c.push(b.slice(i,i+4).map(hex).join('')); rows.push(['Prüfsumme (CVN)',c.join('<br>')||'–']); }
+    if(has(0x0A)){ const b=await get(0x0A); rows.push(['Steuergerät',OBD.ascii(b)||'–']); }
+    el.innerHTML = rows.length? `<div class="kv">${rows.map(r=>`<div>${r[0]}</div><div style="font-family:ui-monospace,Menlo,monospace">${r[1]}</div>`).join('')}</div><div class="note">Mit der Software-Kennung kann eine Toyota-Werkstatt prüfen, ob für Ihr Motorsteuergerät ein Software-Update vorliegt.</div>` : '<div class="note">Das Fahrzeug liefert keine Steuergeräte-Kennung (bei älteren Fahrzeugen häufig).</div>';
+  },
+  async mode06(){
+    const el=$('r06'); el.innerHTML='<div class="muted">Lese …</div>';
+    const ids=[]; let base=0;
+    while(base<=0xE0){
+      let r; try{ r=await this.q('06'+hex(base),6000);}catch(e){ break; }
+      const s=OBD.supported(r,base,6); if(!s) break;
+      s.forEach(x=>{ if(x%0x20) ids.push(x); });
+      if(!s.includes(base+0x20)) break; base+=0x20;
+    }
+    if(!ids.length){ el.innerHTML='<div class="note">Das Fahrzeug stellt keine Testergebnisse (Mode 06) bereit.</div>'; return; }
+    const res=[];
+    for(const id of ids){ try{ res.push(...OBD.mode06(await this.q('06'+hex(id),6000),this.isCan)); }catch(e){} }
+    const MID={1:'Lambdasonde B1S1',2:'Lambdasonde B1S2',3:'Lambdasonde B1S3',5:'Lambdasonde B2S1',6:'Lambdasonde B2S2',0x21:'Katalysator Bank 1',0x22:'Katalysator Bank 2',0x31:'Abgasrückführung',0x35:'Nockenwellenverstellung Bank 1',0x39:'Tankentlüftung Leck 0,150″',0x3A:'Tankentlüftung Leck 0,090″',0x3B:'Tankentlüftung Leck 0,040″',0x3C:'Tankentlüftung Leck 0,020″',0x3D:'Tankentlüftung Spülstrom',0x41:'Sondenheizung B1S1',0x42:'Sondenheizung B1S2',0x45:'Sondenheizung B2S1',0x46:'Sondenheizung B2S2',0x61:'Katalysatorheizung B1',0x71:'Sekundärluft',0x81:'Kraftstoffsystem Bank 1',0x82:'Kraftstoffsystem Bank 2',0xA1:'Zündaussetzer allgemein',0xA2:'Zündaussetzer Zyl. 1',0xA3:'Zündaussetzer Zyl. 2',0xA4:'Zündaussetzer Zyl. 3',0xA5:'Zündaussetzer Zyl. 4'};
+    const pill=ok=>ok?'<span class="pill ok">bestanden</span>':'<span class="pill bad">nicht bestanden</span>';
+    const margin=t=>{ const span=this.isCan? (t.max-t.min) : Math.abs(t.lim)||1; const d=this.isCan? Math.min(t.val-t.min,t.max-t.val) : (t.limType==='max'? t.lim-t.val : t.val-t.lim); return span>0? d/span*100 : null; };
+    el.innerHTML='<table><tr><th>Test</th><th>Wert</th><th>Grenze</th><th></th></tr>'+res.map(t=>{
+      const name=this.isCan? (MID[t.mid]||'Monitor '+hex(t.mid))+' · Test '+hex(t.tid) : 'Test '+hex(t.tid)+' · Komponente '+hex(t.cid);
+      const lim=this.isCan? `${t.min} … ${t.max}` : (t.limType==='max'?'≤ ':'≥ ')+t.lim;
+      const m=margin(t), close=t.pass&&m!=null&&m<10;
+      return `<tr><td>${name}</td><td><b>${t.val}</b></td><td>${lim}</td><td>${pill(t.pass)}${close?' <span class="pill no">knapp</span>':''}</td></tr>`;
+    }).join('')+'</table><div class="note">Werte als Rohwerte in der Einheit des Steuergeräts. „Knapp“ = weniger als 10 % Abstand zur Grenze. '+(this.isCan?'':'Bei diesem Übertragungsprotokoll sind die Test-Nummern herstellerspezifisch.')+'</div>';
+  },
+  async moduleScan(){
+    const el=$('rScan'); el.innerHTML='<div class="muted">Suche …</div>'; this.scanStop=false; $('bScanStop').style.display='';
+    const found=[];
+    try{
+      await this.q('ATH1');
+      const ids=OBD.sources(await this.q('0100',8000),this.isCan);
+      ids.forEach(id=>found.push({id,how:'OBD-Anfrage'}));
+      if(this.isCan && /^A?[68]$/.test(this.dpn)){
+        for(const c of ['ATCAF1','ATCF700','ATCM700','ATST19','ATAT0']) await this.q(c).catch(()=>{});
+        const lst=[]; for(let id=0x700;id<=0x7F7;id++){ if(id===0x7DF||(id>=0x7E8&&id<=0x7EF)) continue; lst.push(id); }
+        for(let i=0;i<lst.length && !this.scanStop;i++){
+          const id=lst[i]; $('scanProg').style.width=(i/lst.length*100)+'%';
+          await this.q('ATSH'+id.toString(16).toUpperCase()).catch(()=>{});
+          let r=''; try{ r=await this.q('3E00',1500);}catch(e){}
+          for(const l of OBD.clean(r)){ const x=l.replace(/\s/g,''); if(/^[0-9A-F]{3}0[0-7](7E|7F3E)/.test(x)){ const rid=x.slice(0,3); if(!found.some(f=>f.id===rid)) found.push({id:rid,req:id.toString(16).toUpperCase(),how:'Tester-Anfrage'}); } }
+        }
+      }
+    } finally {
+      $('scanProg').style.width='0'; $('bScanStop').style.display='none';
+      for(const c of ['ATD','ATE0','ATL0','ATS0','ATH0','ATAT1','ATSP'+(this.dpn||'0').replace('A','')]) await this.q(c).catch(()=>{});
+      await this.q('0100',15000).catch(()=>{});
+    }
+    const name=f=>{ const id=f.id.toUpperCase();
+      if(this.isCan){ if(id==='7E8') return 'Motorsteuergerät (genormte OBD-Adresse)'; if(id==='7E9') return 'zweites OBD-Steuergerät, meist Getriebe'; return 'Steuergerät, Funktion nicht genormt'; }
+      if(id==='10') return 'meist Motorsteuergerät'; if(id==='18') return 'meist Getriebesteuergerät'; return 'Steuergerät, Funktion nicht genormt'; };
+    el.innerHTML= found.length? '<table><tr><th>Adresse</th><th>Zuordnung</th><th>gefunden über</th></tr>'+found.map(f=>`<tr><td style="font-family:ui-monospace,Menlo,monospace"><b>${f.id}</b>${f.req?' ← '+f.req:''}</td><td>${name(f)}</td><td class="muted">${f.how}</td></tr>`).join('')+'</table>'
+      +(this.isCan?'':'<div class="note">Ihr Fahrzeug nutzt kein CAN-Protokoll. Über die genormte Schnittstelle antworten dann meist nur die abgasrelevanten Steuergeräte; ABS, Airbag usw. sind bei solchen Fahrzeugen oft nur über Toyota-eigene Anschlüsse erreichbar.</div>')
+      +'<div class="note">Bitte schicken Sie mir dieses Ergebnis – daran entscheide ich, welche Toyota-Daten sich gesichert auslesen lassen.</div>'
+      : '<div class="note">Keine Antworten erhalten.</div>';
+  },
   toggleLive(){
+    if(!this.live) Fuel.tPrev=null;
     this.live=!this.live; $('bLive').textContent=this.live?'Stopp':'Start'; $('bRec').disabled=!this.live && !this.rec;
     if(this.live) this.liveLoop();
   },
@@ -669,6 +972,16 @@ $('bReady').onclick=()=>App.readiness();
 $('bFreeze').onclick=()=>App.freezeFrame();
 $('bSend').onclick=()=>App.console();
 $('cmd').addEventListener('keydown',e=>{ if(e.key==='Enter') App.console(); });
+$('b09').onclick=()=>App.stopLiveFor(()=>App.mode09());
+$('b06').onclick=()=>App.stopLiveFor(()=>App.mode06());
+$('bScan').onclick=()=>App.stopLiveFor(()=>App.moduleScan());
+$('bScanStop').onclick=()=>{ App.scanStop=true; };
+$('bTripSave').onclick=()=>App.saveTrip();
+$('bTripReset').onclick=()=>{ Fuel.newTrip(); $('tripRes').innerHTML='<div class="muted">Zurückgesetzt.</div>'; $('tripTips').innerHTML=''; };
+(()=>{ const sel=$('cfgFuel'); sel.innerHTML=Object.entries(FUELS).map(([k,v])=>`<option value="${k}">${v.n}</option>`).join(''); sel.value=Fuel.cfg.fuel; $('cfgK').value=Fuel.cfg.k; $('cfgDisp').value=Fuel.cfg.disp;
+  sel.onchange=()=>{Fuel.cfg.fuel=sel.value;Fuel.saveCfg();}; $('cfgK').onchange=()=>{const v=parseFloat($('cfgK').value); if(v>=0.5&&v<=1.5){Fuel.cfg.k=v;Fuel.saveCfg();}}; $('cfgDisp').onchange=()=>{const v=parseFloat($('cfgDisp').value); if(v>=0.6&&v<=8){Fuel.cfg.disp=v;Fuel.saveCfg();}};
+  $('bCal').onclick=()=>{ const t=parseFloat($('calTank').value), a=parseFloat($('calApp').value); if(!(t>0&&a>0)){ $('calRes').textContent='Bitte beide Werte eintragen.'; return; } const k=Fuel.cfg.k*t/a; if(k<0.5||k>1.5){ $('calRes').textContent='Ergebnis '+k.toFixed(3)+' ist unplausibel – bitte Werte prüfen.'; return; } Fuel.cfg.k=Math.round(k*1000)/1000; Fuel.saveCfg(); $('cfgK').value=Fuel.cfg.k; $('calRes').textContent='Neuer Korrekturfaktor: '+Fuel.cfg.k.toFixed(3).replace('.',',')+' (gespeichert).'; };
+  App.tripHist(); })();
 $('bLogDl').onclick=()=>download('obd-protokoll.txt',App.logTxt,'text/plain');
 (()=>{
   const ok=!!(navigator.bluetooth);
