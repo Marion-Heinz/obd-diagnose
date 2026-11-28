@@ -538,7 +538,11 @@ class BleLink{
     const data=new TextEncoder().encode(s);
     for(let i=0;i<data.length;i+=20){
       const chunk=data.slice(i,i+20);
-      if(this.tx.writeValueWithResponse) await this.tx.writeValueWithResponse(chunk); else await this.tx.writeValue(chunk);
+      try{
+        if(this.tx.writeValueWithResponse) await this.tx.writeValueWithResponse(chunk); else await this.tx.writeValue(chunk);
+      }catch(e){
+        if(this.tx.writeValueWithoutResponse){ await this.tx.writeValueWithoutResponse(chunk); await sleep(15); } else throw e;
+      }
     }
   }
   send(cmd,timeout=4000){
@@ -634,13 +638,17 @@ const App={
       await this.link.open(); this.prog(.2);
       await this.init();
     }catch(e){
-      this.setStat('Fehler: '+e.message,'err'); this.prog(0);
+      const msg=(e&&(e.message||e.name))||String(e);
+      this.log('! Verbindungsfehler: '+msg);
+      this.setStat('Fehler: '+msg,'err'); this.prog(0);
       if(this.link) this.link.close(); this.link=null;
     }
   },
   async init(){
     this.setStat('Initialisiere Adapter …','busy');
-    await this.q('ATZ',5000).catch(()=>{}); await sleep(800);
+    // Kein ATZ: ein Neustart des Adapters trennt beim OBDLink CX die Bluetooth-Verbindung
+    if(this.link.write) await this.link.write('\r').catch(()=>{}); await sleep(300);
+    await this.q('ATD',3000).catch(()=>{}); await sleep(200);
     for(const c of ['ATE0','ATL0','ATS0','ATH0','ATAT1','ATSP0']) await this.q(c).catch(()=>{});
     this.prog(.4);
     this.setStat('Suche Fahrzeugprotokoll …','busy');
@@ -944,7 +952,7 @@ const App={
     try{ await this.q(c,8000);}catch(e){ this.log('! '+e.message); }
     $('cmd').value='';
   },
-  onDisconnect(){ this.live=false; this.link=null; this.enable(false); $('bLive').textContent='Start'; this.setStat('Verbindung getrennt','err'); }
+  onDisconnect(){ this.live=false; this.link=null; this.enable(false); $('bLive').textContent='Start'; this.setStat('Verbindung getrennt','err'); this.log('! Bluetooth-Verbindung vom Adapter getrennt'); }
 };
 const hex=n=>n.toString(16).toUpperCase().padStart(2,'0');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
