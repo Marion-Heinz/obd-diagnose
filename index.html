@@ -59,6 +59,26 @@ canvas{width:100%;height:180px;display:block;background:#0b0e12;border-radius:9p
 .modal .card{max-width:460px}
 .prog{height:6px;background:#0b0e12;border-radius:4px;overflow:hidden;margin-top:8px}
 .prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+.livebar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.livebar .btn{padding:8px 11px;font-size:14px}
+.pager{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:0;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:0 -14px}
+.pager::-webkit-scrollbar{display:none}
+.page{flex:0 0 100%;scroll-snap-align:start;padding:0 14px;box-sizing:border-box}
+.page h3{margin:0 0 8px;font-size:13px;letter-spacing:.6px;text-transform:uppercase;color:var(--acc);font-weight:600}
+.pgrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;height:calc(100dvh - 215px);min-height:420px;grid-template-rows:repeat(3,1fr)}
+.pgrid.r4{grid-template-rows:1.25fr repeat(3,1fr)}
+.big6 .tile{display:flex;flex-direction:column;justify-content:center;padding:10px 12px}
+.big6 .tile .n{font-size:14px;min-height:0;color:#aab4c1}
+.big6 .tile .v{font-size:clamp(34px,11vw,56px)}
+.big6 .tile .u{font-size:16px}
+.big6 .tile .mm{font-size:12px}
+.tile.hero{grid-column:span 2}
+.tile.hero .v{font-size:clamp(52px,17vw,84px)!important}
+.tile.warn .v{color:var(--warn)} .tile.alarm .v{color:var(--bad)}
+.dots{display:flex;justify-content:center;gap:8px;margin:10px 0 4px}
+.dots i{width:9px;height:9px;border-radius:50%;background:#3a4350;display:block}
+.dots i.on{background:var(--acc)}
+@media (min-width:700px){.pgrid,.pgrid.r4{height:auto;min-height:0;grid-template-columns:repeat(3,1fr);grid-template-rows:none;grid-auto-rows:150px}.tile.hero{grid-column:span 1}}
 </style>
 </head>
 <body>
@@ -116,23 +136,15 @@ canvas{width:100%;height:180px;display:block;background:#0b0e12;border-radius:9p
 </section>
 
 <section id="live">
-  <div class="card">
-    <h2>Live-Daten</h2>
-    <div class="row">
-      <button class="btn pri" id="bLive" disabled>Start</button>
-      <button class="btn" id="bRec" disabled>Aufzeichnung: aus</button>
-      <button class="btn" id="bCsv" disabled>CSV exportieren</button>
-      <button class="btn" id="bPick" disabled>Messwerte wählen</button>
-      <span class="muted" id="rate"></span>
-    </div>
-    <div id="picker" style="display:none;margin-top:10px"></div>
+  <div class="livebar">
+    <button class="btn pri" id="bLive" disabled>Start</button>
+    <button class="btn" id="bRec" disabled>● Aufz. aus</button>
+    <button class="btn" id="bCsv" disabled>CSV</button>
+    <span class="muted" id="rate"></span>
   </div>
-  <div class="card">
-    <h2 id="chartTitle">Verlauf</h2>
-    <canvas id="chart" width="1000" height="180"></canvas>
-    <div class="muted" style="margin-top:6px">Kachel antippen, um ihren Verlauf hier anzuzeigen.</div>
-  </div>
-  <div class="grid" id="tiles"></div>
+  <div class="pager" id="pager"></div>
+  <div class="dots" id="dots"></div>
+  <div class="muted" id="pageHint" style="text-align:center;font-size:12.5px">Wischen für weitere Seiten · Wert antippen für Verlauf</div>
 </section>
 
 <section id="leerlauf">
@@ -173,6 +185,7 @@ canvas{width:100%;height:180px;display:block;background:#0b0e12;border-radius:9p
 </section>
 </main>
 
+<div class="modal" id="chartModal"><div class="card" style="width:100%;max-width:700px"><h2 id="chartTitle">Verlauf</h2><canvas id="chart" width="1000" height="420" style="height:260px"></canvas><div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" id="chartClose">Schließen</button></div></div></div>
 <div class="modal" id="modal"><div class="card"><h2 id="mT"></h2><div id="mB" style="font-size:15px"></div><div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" id="mNo">Abbrechen</button><button class="btn red" id="mYes">Ja, löschen</button></div></div></div>
 
 <script>
@@ -281,7 +294,15 @@ const PIDS = {
   0x5C:{n:'Motoröltemperatur',u:'°C',f:d=>d[0]-40,dp:0},
   0x5E:{n:'Kraftstoffverbrauch (ECU)',u:'l/h',f:d=>(d[0]*256+d[1])/20,dp:2,n2:2},
 };
-const DEFAULT_LIVE=[0x0C,0x0D,0x05,0x04,0x11,0x06,0x07,0x0F,0x10,0x0E,0x0B,0x14,0x15,0x42];
+const PAGES=[
+  {t:'Wichtigste Werte', hero:0x0C, p:[0x0C,0x0D,0x05,0x42,0x04,0x11,0x5C]},
+  {t:'Gemisch & Lambda', p:[0x06,0x07,0x14,0x15,0x10,0x0B,0x08,0x09,0x44]},
+  {t:'Luft & Zündung', p:[0x0E,0x0F,0x46,0x33,0x45,0x4C,0x49,0x0A]},
+  {t:'Sonstiges', p:[0x2F,0x1F,0x31,0x21,0x30,0x3C,0x43,0x5E,0x4D,0x16,0x18,0x19,0x47,0x4A]}
+];
+const MAXPERPAGE=6;
+// Grenzwerte zur farblichen Hervorhebung (nur Orientierung)
+const ALERT={0x05:v=>v>=110?'alarm':v>=103?'warn':'',0x42:v=>v<11.8?'alarm':v<12.6||v>15?'warn':'',0x06:v=>Math.abs(v)>=20?'warn':'',0x07:v=>Math.abs(v)>=10?'warn':''};
 
 /* Generische SAE-J2012-Codes (Auswahl, Bedeutung herstellerübergreifend). Herstellerspezifische Codes (P1xxx) sind nicht hinterlegt. */
 const DTC_TXT={
@@ -412,7 +433,7 @@ const App={
   log(s){ this.logTxt+=s+'\n'; const el=$('log'); el.textContent+=s+'\n'; if(el.textContent.length>60000) el.textContent=el.textContent.slice(-40000); el.scrollTop=el.scrollHeight; },
   setStat(txt,cls){ $('stat').textContent=txt; $('dot').className='dot '+(cls||''); },
   prog(p){ $('prog').style.width=(p*100)+'%'; },
-  enable(on){ ['bReadDtc','bClearDtc','bLive','bPick','bIdle','bReady','bFreeze','bSend','bRefreshInfo','bDisc'].forEach(id=>$(id).disabled=!on); $('bConnect').disabled=on; $('bDemo').disabled=on; },
+  enable(on){ ['bReadDtc','bClearDtc','bLive','bIdle','bReady','bFreeze','bSend','bRefreshInfo','bDisc'].forEach(id=>$(id).disabled=!on); $('bConnect').disabled=on; $('bDemo').disabled=on; },
 
   async connect(demo){
     try{
@@ -450,9 +471,7 @@ const App={
     }
     const known=[...this.supp].filter(p=>PIDS[p]);
     $('suppList').innerHTML = known.length? known.map(p=>`<span class="pill na" style="margin:2px">${PIDS[p].n}</span>`).join(' ') : 'Keine bekannten Messwerte gemeldet.';
-    let sel; try{ sel=JSON.parse(localStorage.getItem('obd_sel')||'null'); }catch(e){}
-    this.sel=(sel||DEFAULT_LIVE).filter(p=>this.supp.has(p)&&PIDS[p]);
-    this.buildTiles(); this.buildPicker();
+    this.buildTiles();
   },
   async readInfo(){
     const rows=[];
@@ -490,19 +509,27 @@ const App={
     };
   },
 
-  buildPicker(){
-    const ps=[...this.supp].filter(p=>PIDS[p]);
-    $('picker').innerHTML=ps.map(p=>`<label class="chk"><input type="checkbox" data-p="${p}" ${this.sel.includes(p)?'checked':''}> ${PIDS[p].n}</label>`).join('')+'<div class="muted">Weniger Messwerte = höhere Abtastrate.</div>';
-    $('picker').querySelectorAll('input').forEach(i=>i.onchange=()=>{
-      this.sel=[...$('picker').querySelectorAll('input:checked')].map(x=>+x.dataset.p);
-      try{ localStorage.setItem('obd_sel',JSON.stringify(this.sel)); }catch(e){}
-      this.buildTiles();
-    });
-  },
   buildTiles(){
-    $('tiles').innerHTML=this.sel.map(p=>`<div class="tile${p===this.chartPid?' sel':''}" data-p="${p}"><div class="n">${PIDS[p].n}</div><div class="v" id="v${p}">–<span class="u">${PIDS[p].u}</span></div><div class="mm" id="m${p}">&nbsp;</div></div>`).join('');
-    $('tiles').querySelectorAll('.tile').forEach(t=>t.onclick=()=>{ this.chartPid=+t.dataset.p; this.buildTiles(); this.draw(); });
-    if(!this.sel.includes(this.chartPid)) this.chartPid=this.sel[0];
+    // Seiten aus unterstützten Werten bilden; Überzähliges wandert auf die nächste Seite
+    const used=new Set(); this.pages=[];
+    for(const pg of PAGES){
+      let list=pg.p.filter(p=>this.supp.has(p)&&PIDS[p]&&!used.has(p));
+      while(list.length){
+        const n=(pg.hero&&list[0]===pg.hero&&!this.pages.some(x=>x.t===pg.t))?MAXPERPAGE+1:MAXPERPAGE;
+        const chunk=list.slice(0,n); list=list.slice(n); chunk.forEach(p=>used.add(p));
+        const first=!this.pages.some(x=>x.t===pg.t);
+        this.pages.push({t:first?pg.t:pg.t+' (Forts.)',hero:first&&chunk[0]===pg.hero?pg.hero:null,p:chunk});
+      }
+    }
+    const rest=[...this.supp].filter(p=>PIDS[p]&&!used.has(p));
+    for(let i=0;i<rest.length;i+=MAXPERPAGE) this.pages.push({t:'Weitere Werte',p:rest.slice(i,i+MAXPERPAGE)});
+    $('pager').innerHTML=this.pages.map((pg,i)=>`<div class="page" data-i="${i}"><h3>${pg.t}</h3><div class="pgrid big6${pg.hero?' r4':''}">${
+      pg.p.map(p=>`<div class="tile${p===pg.hero?' hero':''}" data-p="${p}" id="t${p}"><div class="n">${PIDS[p].n}</div><div class="v" id="v${p}">–<span class="u">${PIDS[p].u}</span></div><div class="mm" id="m${p}">&nbsp;</div></div>`).join('')
+    }</div></div>`).join('');
+    $('dots').innerHTML=this.pages.map((_,i)=>`<i class="${i===0?'on':''}"></i>`).join('');
+    this.curPage=0;
+    $('pager').onscroll=()=>{ const i=Math.round($('pager').scrollLeft/$('pager').clientWidth); if(i!==this.curPage){ this.curPage=i; [...$('dots').children].forEach((d,k)=>d.classList.toggle('on',k===i)); } };
+    $('pager').querySelectorAll('.tile').forEach(t=>t.onclick=()=>{ this.chartPid=+t.dataset.p; $('chartModal').classList.add('on'); this.draw(); });
   },
   async readPid(p){
     const r=await this.q('01'+hex(p),2500); const d=OBD.pidData(r,1,p);
@@ -512,7 +539,9 @@ const App={
     let n=0,t0=performance.now();
     while(this.live && this.link){
       const row={t:new Date().toISOString()};
-      for(const p of this.sel){
+      const pg=this.pages[this.curPage]||this.pages[0]; if(!pg){ await sleep(300); continue; }
+      const list=this.rec? this.pages.flatMap(x=>x.p) : pg.p;
+      for(const p of list){
         if(!this.live) break;
         let v=null; try{ v=await this.readPid(p);}catch(e){}
         if(v===null) continue;
@@ -521,7 +550,8 @@ const App={
         const H=this.hist[p]||(this.hist[p]=[]); H.push(v); if(H.length>300) H.shift();
         const el=$('v'+p); if(el) el.innerHTML=v.toFixed(PIDS[p].dp)+`<span class="u">${PIDS[p].u}</span>`;
         const mm=$('m'+p); if(mm) mm.textContent=`min ${st.min.toFixed(PIDS[p].dp)} · max ${st.max.toFixed(PIDS[p].dp)}`;
-        if(p===this.chartPid) this.draw();
+        const tl=$('t'+p); if(tl){ tl.classList.remove('warn','alarm'); const c=ALERT[p]&&ALERT[p](v); if(c) tl.classList.add(c); }
+        if(p===this.chartPid && $('chartModal').classList.contains('on')) this.draw();
       }
       if(this.rec) this.recRows.push(row);
       const dt=(performance.now()-t0)/1000; if(dt>2){ $('rate').textContent=(n/dt).toFixed(1)+' Werte/s'+(this.rec?` · ${this.recRows.length} Zeilen aufgezeichnet`:''); n=0;t0=performance.now(); }
@@ -529,7 +559,7 @@ const App={
   },
   draw(){
     const c=$('chart'), g=c.getContext('2d'), W=c.width, Hh=c.height, d=this.hist[this.chartPid]||[];
-    const P=PIDS[this.chartPid]; $('chartTitle').textContent='Verlauf: '+(P?P.n+' ('+P.u+')':'');
+    const P=PIDS[this.chartPid]; if(!P) return; $('chartTitle').textContent=P.n+' ('+P.u+')';
     g.clearRect(0,0,W,Hh); if(d.length<2) return;
     let mn=Math.min(...d), mx=Math.max(...d); if(mx-mn<1e-6){mx+=1;mn-=1;} const pad=(mx-mn)*.1; mn-=pad; mx+=pad;
     g.strokeStyle='#2c3440'; g.lineWidth=1; g.fillStyle='#8f9aa8'; g.font='22px sans-serif';
@@ -620,7 +650,7 @@ function download(name,txt,type){ const a=document.createElement('a'); a.href=UR
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('act',x===b));
   document.querySelectorAll('section').forEach(s=>s.classList.toggle('act',s.id===b.dataset.s));
-  if(b.dataset.s==='live') App.draw();
+  if(b.dataset.s==='live' && App.link && !App.live) App.toggleLive();
 });
 $('bConnect').onclick=()=>App.connect(false);
 $('bDemo').onclick=()=>App.connect(true);
@@ -630,9 +660,9 @@ $('bReadDtc').onclick=()=>App.readDtc();
 $('bClearDtc').onclick=()=>App.clearDtc();
 $('mNo').onclick=()=>$('modal').classList.remove('on');
 $('bLive').onclick=()=>App.toggleLive();
-$('bRec').onclick=()=>{ App.rec=!App.rec; if(App.rec) App.recRows=[]; $('bRec').textContent='Aufzeichnung: '+(App.rec?'läuft':'aus'); $('bCsv').disabled=App.rec||!App.recRows.length; };
+$('bRec').onclick=()=>{ App.rec=!App.rec; if(App.rec) App.recRows=[]; $('bRec').textContent=App.rec?'● Aufz. läuft':'● Aufz. aus'; $('bCsv').disabled=App.rec||!App.recRows.length; };
 $('bCsv').onclick=()=>App.csv();
-$('bPick').onclick=()=>{ const p=$('picker'); p.style.display=p.style.display==='none'?'block':'none'; };
+$('chartClose').onclick=()=>$('chartModal').classList.remove('on');
 $('bIdle').onclick=()=>App.idleCheck();
 $('bReady').onclick=()=>App.readiness();
 $('bFreeze').onclick=()=>App.freezeFrame();
