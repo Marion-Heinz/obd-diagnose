@@ -519,42 +519,64 @@ function dtcText(c){
 /* ===================== Transport: BLE (OBDLink CX) ===================== */
 const SVC='0000fff0-0000-1000-8000-00805f9b34fb', RXC='0000fff1-0000-1000-8000-00805f9b34fb', TXC='0000fff2-0000-1000-8000-00805f9b34fb';
 class BleLink{
-  constructor(){ this.buf=''; this.waiter=null; this.dev=null; }
+  constructor(){ this.buf=''; this.waiter=null; this.dev=null; this.dead=false; }
+  async step(label,fn,tries=2){
+    for(let i=1;;i++){
+      try{ const r=await fn(); App.log('✓ '+label); return r; }
+      catch(e){ App.log('✗ '+label+' – '+errText(e)+(i<tries?' (neuer Versuch)':'')); if(i>=tries) throw new Error(label+': '+errText(e)); await sleep(700); }
+    }
+  }
   async open(){
-    this.dev = await navigator.bluetooth.requestDevice({filters:[{namePrefix:'OBDLink'},{services:[SVC]}],optionalServices:[SVC,'device_information']});
-    this.dev.addEventListener('gattserverdisconnected',()=>App.onDisconnect());
-    const srv = await this.dev.gatt.connect();
-    const svc = await srv.getPrimaryService(SVC);
-    this.rx = await svc.getCharacteristic(RXC);
-    this.tx = await svc.getCharacteristic(TXC);
-    await this.rx.startNotifications();
+    App.log('— Verbindungsaufbau —');
+    this.dev = await this.step('Adapter ausgewählt',()=>navigator.bluetooth.requestDevice({filters:[{namePrefix:'OBDLink'},{services:[SVC]}],optionalServices:[SVC,'device_information']}),1);
+    App.log('  Gerät: '+(this.dev.name||'ohne Namen'));
+    this.dev.addEventListener('gattserverdisconnected',()=>{ this.dead=true; if(App.link===this) App.onDisconnect(); });
+    const srv = await this.step('Bluetooth verbunden',()=>this.dev.gatt.connect());
+    const svc = await this.step('Datendienst FFF0 gefunden',()=>srv.getPrimaryService(SVC));
+    // Merkmale ermitteln statt fest anfordern (robuster bei Bluefy/iOS)
+    let chars=[]; try{ chars=await svc.getCharacteristics(); }catch(e){ App.log('  Merkmal-Liste nicht lesbar: '+errText(e)); }
+    chars.forEach(c=>{ const p=c.properties||{}; App.log('  Merkmal '+String(c.uuid).slice(4,8).toUpperCase()+': '+['read','write','writeWithoutResponse','notify','indicate'].filter(k=>p[k]).join(', ')); });
+    const id=c=>String(c.uuid).toLowerCase();
+    this.rx = chars.find(c=>id(c)===RXC) || chars.find(c=>c.properties&&(c.properties.notify||c.properties.indicate));
+    this.tx = chars.find(c=>id(c)===TXC) || chars.find(c=>c.properties&&(c.properties.write||c.properties.writeWithoutResponse));
+    if(!this.rx) this.rx = await this.step('Empfangskanal FFF1',()=>svc.getCharacteristic(RXC));
+    if(!this.tx) this.tx = await this.step('Sendekanal FFF2',()=>svc.getCharacteristic(TXC));
+    if(!this.rx||!this.tx) throw new Error('Sende-/Empfangskanal des Adapters nicht gefunden');
     this.rx.addEventListener('characteristicvaluechanged',e=>{
-      this.buf += new TextDecoder().decode(e.target.value);
+      const v=e.target.value; this.buf += new TextDecoder().decode(v.buffer? new Uint8Array(v.buffer,v.byteOffset,v.byteLength): v);
       if(this.waiter && this.buf.includes('>')){ const w=this.waiter; this.waiter=null; const r=this.buf; this.buf=''; w(r); }
     });
+    await this.step('Empfang eingeschaltet',()=>this.rx.startNotifications(),3);
+    const pr=this.tx.properties||{};
+    this.mode = pr.write ? 'resp' : (pr.writeWithoutResponse ? 'noresp' : 'resp');
+    App.log('  Sendeart: '+(this.mode==='resp'?'mit Bestätigung':'ohne Bestätigung'));
     this.name=this.dev.name||'OBDLink';
   }
   async write(s){
+    if(!this.tx) throw new Error('Sendekanal fehlt');
     const data=new TextEncoder().encode(s);
     for(let i=0;i<data.length;i+=20){
       const chunk=data.slice(i,i+20);
+      if(this.mode==='noresp' && this.tx.writeValueWithoutResponse){ await this.tx.writeValueWithoutResponse(chunk); await sleep(20); continue; }
       try{
         if(this.tx.writeValueWithResponse) await this.tx.writeValueWithResponse(chunk); else await this.tx.writeValue(chunk);
       }catch(e){
-        if(this.tx.writeValueWithoutResponse){ await this.tx.writeValueWithoutResponse(chunk); await sleep(15); } else throw e;
+        if(this.tx.writeValueWithoutResponse){ this.mode='noresp'; App.log('  Wechsel auf Senden ohne Bestätigung ('+errText(e)+')'); await this.tx.writeValueWithoutResponse(chunk); await sleep(20); } else throw e;
       }
     }
   }
   send(cmd,timeout=4000){
     return new Promise(async(res,rej)=>{
+      if(this.dead) return rej(new Error('Bluetooth-Verbindung getrennt'));
       this.buf='';
-      const t=setTimeout(()=>{ this.waiter=null; const r=this.buf; this.buf=''; r?res(r+'>'):rej(new Error('Zeitüberschreitung bei '+cmd)); },timeout);
+      const t=setTimeout(()=>{ this.waiter=null; const r=this.buf; this.buf=''; r?res(r+'>'):rej(new Error('Keine Antwort auf '+cmd)); },timeout);
       this.waiter=r=>{clearTimeout(t);res(r);};
       try{ await this.write(cmd+'\r'); }catch(e){ clearTimeout(t); this.waiter=null; rej(e); }
     });
   }
-  close(){ try{ this.dev&&this.dev.gatt.connected&&this.dev.gatt.disconnect(); }catch(e){} }
+  close(){ this.dead=true; try{ this.dev&&this.dev.gatt.connected&&this.dev.gatt.disconnect(); }catch(e){} }
 }
+function errText(e){ if(!e) return 'unbekannt'; const parts=[e.name,e.message,e.code!==undefined?'Code '+e.code:''].filter(x=>x&&x!=='Error'); return parts.join(' – ')||String(e); }
 
 /* ===================== Transport: Simulator (Demo) ===================== */
 class SimLink{
@@ -634,11 +656,12 @@ const App={
   async connect(demo){
     try{
       this.setStat('Verbinde …','busy'); this.prog(.05);
+      if(this.link){ try{ this.link.close(); }catch(e){} }
       this.link = demo? new SimLink() : new BleLink();
       await this.link.open(); this.prog(.2);
       await this.init();
     }catch(e){
-      const msg=(e&&(e.message||e.name))||String(e);
+      const msg=errText(e);
       this.log('! Verbindungsfehler: '+msg);
       this.setStat('Fehler: '+msg,'err'); this.prog(0);
       if(this.link) this.link.close(); this.link=null;
