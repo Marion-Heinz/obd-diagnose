@@ -427,8 +427,8 @@ const Fuel={
   can(s){ return s.has(0x0D)&&s.has(0x0C)&&(s.has(0x10)||(s.has(0x0B)&&s.has(0x0F))); },
   pids(s,cyc){
     const b=[0x0D,0x0C]; if(s.has(0x10)) b.push(0x10); else b.push(0x0B,0x0F);
-    if(s.has(0x03)) b.push(0x03);
-    if(cyc%3===0){ [0x44,0x04,0x11].forEach(p=>s.has(p)&&b.push(p)); }
+    if(cyc%2===0 && s.has(0x03)) b.push(0x03);
+    if(cyc%4===0){ [0x44,0x04,0x11].forEach(p=>s.has(p)&&b.push(p)); }
     return b;
   },
   airGs(L){
@@ -587,7 +587,8 @@ class SimLink{
   bm(list,base){ const b=[0,0,0,0]; list.forEach(p=>{ const i=p-base-1; if(i>=0&&i<32) b[i>>3]|=0x80>>(i&7); }); return b.map(x=>x.toString(16).toUpperCase().padStart(2,'0')).join(' '); }
   async send(cmd){
     await new Promise(r=>setTimeout(r,20));
-    const c=cmd.replace(/\s/g,'').toUpperCase(), t=(Date.now()-this.t0)/1000;
+    let c=cmd.replace(/\s/g,'').toUpperCase(); const t=(Date.now()-this.t0)/1000;
+    if(/^01[0-9A-F]{2}1$/.test(c)) c=c.slice(0,4);
     const h=n=>Math.max(0,Math.min(255,Math.round(n))).toString(16).toUpperCase().padStart(2,'0');
     const h2=n=>{n=Math.max(0,Math.min(65535,Math.round(n)));return h(n>>8)+' '+h(n&255);};
     const R=x=>x+'\r\r>';
@@ -674,7 +675,8 @@ const App={
     // Kein ATZ: ein Neustart des Adapters trennt beim OBDLink CX die Bluetooth-Verbindung
     if(this.link.write) await this.link.write('\r').catch(()=>{}); await sleep(300);
     await this.q('ATD',3000).catch(()=>{}); await sleep(200);
-    for(const c of ['ATE0','ATL0','ATS0','ATH0','ATAT1','ATSP0']) await this.q(c).catch(()=>{});
+    for(const c of ['ATE0','ATL0','ATS0','ATH0','ATAT2','ATSP0']) await this.q(c).catch(()=>{});
+    this.fast=true;
     this.prog(.4);
     try{ const v=OBD.clean(await this.q('ATRV'))[0]; this.log('  Bordspannung: '+v); }catch(e){}
     const r=await this.findVehicle();
@@ -778,7 +780,9 @@ const App={
     $('pager').querySelectorAll('.tile').forEach(t=>t.onclick=()=>{ this.chartPid=+t.dataset.p; $('chartModal').classList.add('on'); this.draw(); });
   },
   async readPid(p){
-    const r=await this.q('01'+hex(p),2500); const d=OBD.pidData(r,1,p);
+    const r=await this.q('01'+hex(p)+(this.fast?'1':''),2500); let d=OBD.pidData(r,1,p);
+    if(!d && this.fast && !this.fastChecked){ const r2=await this.q('01'+hex(p),2500); d=OBD.pidData(r2,1,p); if(d){ this.fast=false; this.log('  Schnellabfrage nicht unterstützt – normale Abfrage'); } }
+    if(d) this.fastChecked=true;
     if(!d||d.length<(PIDS[p].n2||1)) return null; return PIDS[p].f(d);
   },
   async liveLoop(){
