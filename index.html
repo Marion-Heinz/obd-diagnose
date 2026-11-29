@@ -114,6 +114,7 @@ canvas{width:100%;height:180px;display:block;background:#0b0e12;border-radius:9p
       <button class="btn" id="bDisc" disabled>Trennen</button>
     </div>
     <div class="prog"><i id="prog"></i></div>
+    <div id="retryBox" class="note b" style="display:none"><b>Der Adapter ist verbunden, aber das Fahrzeug antwortet nicht.</b><br>Zündschlüssel auf Stellung „ON“ (II) drehen, bis die Kontrollleuchten im Kombiinstrument leuchten – oder den Motor starten. Dann:<div class="row" style="margin-top:8px"><button class="btn pri" id="bRetry">Erneut versuchen</button></div></div>
     <div class="note" id="envNote"></div>
     <div class="note w">Vorher: Adapter in die OBD-Buchse stecken, Zündung an (oder Motor laufen lassen). Die Kopplung ist nur in den ersten 5 Minuten nach dem Einstecken möglich. Ist sie misslungen, den Adapter kurz ziehen und erneut stecken.</div>
   </div>
@@ -601,6 +602,7 @@ class SimLink{
       return R('OK');
     }
     if(c==='STI') return R('?');
+    if(/sim=dead/.test(location.search) && /^0[1-9A]/.test(c)) return R('SEARCHING...\rUNABLE TO CONNECT');
     // Fahrprofil: 0–20 s Leerlauf, danach Fahrt mit Beschleunigen/Rollen
     const ph=t<20?-1:Math.sin((t-20)/9);
     const spd=t<20?0:Math.max(0,55+40*ph);
@@ -674,9 +676,13 @@ const App={
     await this.q('ATD',3000).catch(()=>{}); await sleep(200);
     for(const c of ['ATE0','ATL0','ATS0','ATH0','ATAT1','ATSP0']) await this.q(c).catch(()=>{});
     this.prog(.4);
-    this.setStat('Suche Fahrzeugprotokoll …','busy');
-    const r=await this.q('0100',15000);
-    if(!OBD.supported(r,0)){ throw new Error('Keine Antwort vom Fahrzeug. Zündung an? ('+OBD.clean(r).join(' ')+')'); }
+    try{ const v=OBD.clean(await this.q('ATRV'))[0]; this.log('  Bordspannung: '+v); }catch(e){}
+    const r=await this.findVehicle();
+    if(!r) return;   // Adapter bleibt verbunden, Nutzer kann erneut versuchen
+    await this.afterVehicle(r);
+    setTimeout(()=>this.prog(0),800);
+  },
+  async afterVehicle(r){
     this.prog(.6);
     const dpn=OBD.clean(await this.q('ATDPN'))[0]||''; this.dpn=dpn;
     const pn=parseInt(dpn.replace('A',''),16); this.isCan=pn>=6&&pn<=12;
@@ -685,7 +691,22 @@ const App={
     this.setStat('Verbunden: '+this.link.name,'on');
     await this.readInfo(); this.prog(1);
     document.querySelector('nav button[data-s=live]').click();
-    setTimeout(()=>this.prog(0),800);
+  },
+  async findVehicle(){
+    $('retryBox').style.display='none';
+    // erst automatisch, dann die Protokolle einzeln (3 = ISO 9141-2, 4/5 = KWP2000, 6/8 = CAN)
+    for(const sp of ['0','3','4','5','6','8']){
+      this.setStat(sp==='0'?'Suche Fahrzeugprotokoll …':'Versuche Protokoll '+sp+' …','busy');
+      await this.q('ATSP'+sp).catch(()=>{});
+      let r=''; try{ r=await this.q('0100',15000);}catch(e){ this.log('  '+errText(e)); }
+      if(OBD.supported(r,0)) return r;
+      if(!this.link) return null;
+    }
+    await this.q('ATSP0').catch(()=>{});
+    this.setStat('Adapter verbunden – Fahrzeug antwortet nicht','err');
+    $('retryBox').style.display=''; this.prog(0);
+    $('bDisc').disabled=false;
+    return null;
   },
   async readSupported(first){
     this.supp=new Set(); let r=first;
@@ -988,6 +1009,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   if(b.dataset.s==='live' && App.link && !App.live) App.toggleLive();
 });
 $('bConnect').onclick=()=>App.connect(false);
+$('bRetry').onclick=async()=>{ if(!App.link) return App.connect(false); try{ const r=await App.findVehicle(); if(r) await App.afterVehicle(r); }catch(e){ App.setStat('Fehler: '+errText(e),'err'); } };
 $('bDemo').onclick=()=>App.connect(true);
 $('bDisc').onclick=()=>{ App.live=false; App.link&&App.link.close(); App.onDisconnect(); App.setStat('Nicht verbunden',''); };
 $('bRefreshInfo').onclick=()=>App.readInfo();
