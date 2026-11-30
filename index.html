@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>OBD-Diagnose RAV4</title>
+<meta name="theme-color" content="#0b0e12">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="OBD RAV4">
 <style>
 :root{--bg:#0f1216;--panel:#181d24;--panel2:#202731;--line:#2c3440;--txt:#e8ecf1;--mut:#8f9aa8;--acc:#f2b632;--ok:#3fb27f;--warn:#e0a030;--bad:#e05252;--blue:#4c9be8}
 *{box-sizing:border-box}
@@ -82,6 +90,11 @@ canvas{width:100%;height:180px;display:block;background:#0b0e12;border-radius:9p
 .dots{display:flex;justify-content:center;gap:8px;margin:10px 0 4px}
 .dots i{width:9px;height:9px;border-radius:50%;background:#3a4350;display:block}
 .dots i.on{background:var(--acc)}
+.alarmbar{margin-top:8px;border-radius:9px;padding:10px 12px;background:#5a1717;border:1px solid #b33;color:#fff;font-weight:650;font-size:16px;cursor:pointer;animation:blink 1s steps(2) infinite}
+.alarmbar.ack{animation:none;background:#3a1c1c;border-color:#6b2b2b;color:#ffb4b4;font-weight:500}
+.alarmbar small{display:block;font-weight:400;font-size:12.5px;opacity:.85;margin-top:2px}
+@keyframes blink{50%{background:#8a1f1f}}
+.wake{font-size:13px}
 @media (min-width:700px){.pgrid,.pgrid.r4{height:auto;min-height:0;grid-template-columns:repeat(3,1fr);grid-template-rows:none;grid-auto-rows:150px}.tile.hero{grid-column:span 1}}
 </style>
 </head>
@@ -102,6 +115,7 @@ canvas{width:100%;height:180px;display:block;background:#0b0e12;border-radius:9p
     <button data-s="sg">Steuergeräte</button>
     <button data-s="konsole">Konsole</button>
   </nav>
+  <div id="alarmBar" class="alarmbar" style="display:none"></div>
 </header>
 <main>
 
@@ -117,6 +131,16 @@ canvas{width:100%;height:180px;display:block;background:#0b0e12;border-radius:9p
     <div id="retryBox" class="note b" style="display:none"><b>Der Adapter ist verbunden, aber das Fahrzeug antwortet nicht.</b><br>Zündschlüssel auf Stellung „ON“ (II) drehen, bis die Kontrollleuchten im Kombiinstrument leuchten – oder den Motor starten. Dann:<div class="row" style="margin-top:8px"><button class="btn pri" id="bRetry">Erneut versuchen</button></div></div>
     <div class="note" id="envNote"></div>
     <div class="note w">Vorher: Adapter in die OBD-Buchse stecken, Zündung an (oder Motor laufen lassen). Die Kopplung ist nur in den ersten 5 Minuten nach dem Einstecken möglich. Ist sie misslungen, den Adapter kurz ziehen und erneut stecken.</div>
+  </div>
+  <div class="card">
+    <h2>Warnungen &amp; Anzeige</h2>
+    <label class="chk"><input type="checkbox" id="cfgWake"> Bildschirm bleibt an, solange der Adapter verbunden ist <span class="muted wake" id="wakeStat"></span></label>
+    <label class="chk"><input type="checkbox" id="cfgSound"> Warnton</label>
+    <label class="chk"><input type="checkbox" id="cfgVib"> Vibration (nur Android)</label>
+    <label class="fld">Warnung ab Kühlmitteltemperatur (°C)<input id="cfgCool" class="inp" type="number" step="1" min="95" max="120"></label>
+    <div class="row" style="margin-top:6px"><button class="btn" id="bTestAlarm">Warnton testen</button><button class="btn" id="bInstall" style="display:none">Als App installieren</button></div>
+    <div class="note">Überwacht wird, solange die Live-Daten laufen (auch wenn ein anderer Reiter offen ist): <b>Kühlmitteltemperatur</b> (alle 10 s), <b>Bordspannung</b> bei laufendem Motor – unter 12,0 V lädt die Lichtmaschine nicht, über 15,0 V ist der Regler defekt (alle 5 s), <b>neue Fehlercodes</b> bzw. Motorkontrollleuchte (jede Minute) und ein <b>Abbruch der Bluetooth-Verbindung</b>. Warnhinweis antippen = Ton aus.<br>Beim 2.0-Liter-Benziner (1AZ-FE) gilt: Normal sind ca. 85–95 °C. Steigt die Temperatur deutlich darüber oder schwankt sie stark, Kühlmittelstand prüfen – das kann auf ein Problem mit der Zylinderkopfdichtung hindeuten.</div>
+    <div class="note" id="installNote"></div>
   </div>
   <div class="card">
     <h2>Fahrzeug &amp; Adapter</h2>
@@ -479,7 +503,7 @@ const PAGES=[
 ];
 const MAXPERPAGE=6;
 // Grenzwerte zur farblichen Hervorhebung (nur Orientierung)
-const ALERT={0x1006:v=>v===1?'good':v===2||v===3?'warn':'',0x05:v=>v>=110?'alarm':v>=103?'warn':'',0x42:v=>v<11.8?'alarm':v<12.6||v>15?'warn':'',0x06:v=>Math.abs(v)>=20?'warn':'',0x07:v=>Math.abs(v)>=10?'warn':''};
+const ALERT={0x1006:v=>v===1?'good':v===2||v===3?'warn':'',0x05:v=>v>=Warn.cfg.cool?'alarm':v>=Warn.cfg.cool-5?'warn':'',0x42:v=>v<11.8?'alarm':v<12.6||v>15?'warn':'',0x06:v=>Math.abs(v)>=20?'warn':'',0x07:v=>Math.abs(v)>=10?'warn':''};
 
 /* Generische SAE-J2012-Codes (Auswahl, Bedeutung herstellerübergreifend). Herstellerspezifische Codes (P1xxx) sind nicht hinterlegt. */
 const DTC_TXT={
@@ -595,7 +619,7 @@ class SimLink{
     if(c.startsWith('AT')){
       if(c==='ATZ') return R('\rELM327 v1.4b');
       if(c==='ATI') return R('ELM327 v1.4b');
-      if(c==='ATRV') return R((13.9+Math.sin(t)*.05).toFixed(1)+'V');
+      if(c==='ATRV') return R(((/sim=lowv/.test(location.search)&&t>30?11.7:13.9)+Math.sin(t)*.05).toFixed(1)+'V');
       if(c==='ATDPN') return R(this.can?'A6':'A3');
       if(c==='ATDP') return R(this.can?'AUTO, ISO 15765-4 (CAN 11/500)':'AUTO, ISO 9141-2');
       if(c==='ATH1') this.h=true; if(c==='ATH0'||c==='ATD') this.h=false;
@@ -610,7 +634,7 @@ class SimLink{
     const decel=t>=20 && Math.cos((t-20)/9)<-0.5 && spd>15;
     const rpm=t<20?780+Math.sin(t)*25:(decel?1500+spd*18:900+spd*30);
     const load=t<20?22:decel?8:30+Math.max(0,Math.cos((t-20)/9))*55;
-    const cool=Math.min(88,60+t*2), maf=t<20?2.6:decel?3:rpm*load/100*0.012+1.2;
+    const cool=Math.min(/sim=hot/.test(location.search)?112:88,60+t*2), maf=t<20?2.6:decel?3:rpm*load/100*0.012+1.2;
     if(c==='3E00'){ const ok=['7E0','7E1','7B0','7C0','750','780']; return R(this.can&&ok.includes(this.sh)? (parseInt(this.sh,16)+8).toString(16).toUpperCase()+' 02 7E 00' : 'NO DATA'); }
     const S1=[0x01,0x03,0x04,0x05,0x06,0x07,0x0B,0x0C,0x0D,0x0E,0x0F,0x10,0x11,0x13,0x14,0x15,0x1C,0x1F,0x20],S2=[0x21,0x2E,0x2F,0x30,0x31,0x33,0x3C,0x40],S3=[0x42,0x44,0x46];
     if(c==='0100'){ const d='41 00 '+this.bm(S1,0); if(!this.h) return R(d); return R(this.can? '7E8 06 '+d+'\r7E9 06 41 00 98 18 80 01' : '48 6B 10 '+d+' A1\r48 6B 18 41 00 98 18 80 00 3C'); }
@@ -691,6 +715,7 @@ const App={
     await this.readSupported(r); this.prog(.8);
     this.enable(true);
     this.setStat('Verbunden: '+this.link.name,'on');
+    Warn.reset(); Alarm.set('conn',false); Wake.update();
     await this.readInfo(); this.prog(1);
     document.querySelector('nav button[data-s=live]').click();
   },
@@ -801,6 +826,7 @@ const App={
       }
       if(this.fuelOk){ const c=Fuel.update(vals,performance.now()); for(const k in c){ this.show(+k,c[k]); if(c[k]!=null) row[k]=c[k]; } }
       if(this.rec) this.recRows.push(row);
+      if(this.live) await Warn.tick();
       cyc++;
       const dt=(performance.now()-t0)/1000; if(dt>2){ $('rate').textContent=(n/dt).toFixed(1)+' Werte/s'+(this.rec?` · ${this.recRows.length} Zeilen`:''); n=0;t0=performance.now(); this.tripView(); }
     }
@@ -812,6 +838,7 @@ const App={
     if(!D.txt){
       const st=this.stats[p]||(this.stats[p]={min:v,max:v}); st.min=Math.min(st.min,v); st.max=Math.max(st.max,v);
       const H=this.hist[p]||(this.hist[p]=[]); H.push(v); if(H.length>300) H.shift();
+      Warn.feed(p,v);
       if(el) el.innerHTML=v.toFixed(D.dp)+`<span class="u">${D.u}</span>`;
       if(mm) mm.textContent=`min ${st.min.toFixed(D.dp)} · max ${st.max.toFixed(D.dp)}`;
     } else if(el){ el.innerHTML=`<span class="txtv">${D.txt(v)}</span>`; }
@@ -1000,11 +1027,110 @@ const App={
     try{ await this.q(c,8000);}catch(e){ this.log('! '+e.message); }
     $('cmd').value='';
   },
-  onDisconnect(){ this.live=false; this.link=null; this.enable(false); $('bLive').textContent='Start'; this.setStat('Verbindung getrennt','err'); this.log('! Bluetooth-Verbindung vom Adapter getrennt'); }
+  onDisconnect(){ const wasLive=this.live; this.live=false; this.link=null; Wake.update(); Warn.reset();
+    if(wasLive) Alarm.set('conn',true,'Verbindung zum Adapter verloren','Adapter steckt noch? Neu verbinden im Reiter „Verbindung“.'); this.enable(false); $('bLive').textContent='Start'; this.setStat('Verbindung getrennt','err'); this.log('! Bluetooth-Verbindung vom Adapter getrennt'); }
 };
 const hex=n=>n.toString(16).toUpperCase().padStart(2,'0');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function download(name,txt,type){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([txt],{type})); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000); }
+
+
+/* ===================== Warnungen, Bildschirm an, App-Installation ===================== */
+const Sound={
+  ctx:null,
+  unlock(){ try{ if(!this.ctx){ const C=window.AudioContext||window.webkitAudioContext; if(C) this.ctx=new C(); } if(this.ctx&&this.ctx.state==='suspended') this.ctx.resume(); }catch(e){} },
+  beep(){
+    this.unlock(); const c=this.ctx; if(!c) return;
+    const t0=c.currentTime+0.02;
+    for(let i=0;i<6;i++){ const o=c.createOscillator(), g=c.createGain(); o.type='square'; o.frequency.value=i%2?660:880;
+      g.gain.setValueAtTime(0.0001,t0+i*0.22); g.gain.exponentialRampToValueAtTime(0.35,t0+i*0.22+0.01); g.gain.exponentialRampToValueAtTime(0.0001,t0+i*0.22+0.18);
+      o.connect(g); g.connect(c.destination); o.start(t0+i*0.22); o.stop(t0+i*0.22+0.2); }
+  }
+};
+const Alarm={
+  act:{}, ack:{},
+  set(id,on,txt,sub){
+    const was=!!this.act[id];
+    if(on){ this.act[id]={txt,sub}; if(!was){ this.ack[id]=false; this.fire(); App.log('! Warnung: '+txt); } }
+    else if(was){ delete this.act[id]; delete this.ack[id]; }
+    this.render();
+  },
+  pending(){ return Object.keys(this.act).some(k=>!this.ack[k]); },
+  fire(){
+    if(Warn.cfg.sound) Sound.beep();
+    if(Warn.cfg.vib && navigator.vibrate) try{ navigator.vibrate([300,150,300,150,300]); }catch(e){}
+  },
+  ackAll(){ Object.keys(this.act).forEach(k=>{ if(k==='dtc'||k==='conn') delete this.act[k]; else this.ack[k]=true; }); this.render(); }, // einmalige Ereignisse verschwinden, Zustände bleiben sichtbar
+  render(){
+    const el=$('alarmBar'), ks=Object.keys(this.act);
+    if(!ks.length){ el.style.display='none'; return; }
+    el.style.display=''; el.classList.toggle('ack',!this.pending());
+    el.innerHTML=ks.map(k=>'⚠ '+this.act[k].txt+(this.act[k].sub?'<small>'+this.act[k].sub+'</small>':'')).join('<div style="height:6px"></div>')
+      +(this.pending()?'<small>Antippen, um den Ton abzuschalten</small>':'');
+  }
+};
+setInterval(()=>{ if(Alarm.pending()) Alarm.fire(); },30000);
+
+const Warn={
+  cfg:Object.assign({sound:true,vib:true,wake:true,cool:105},store.get('obd_warn',{})),
+  save(){ store.set('obd_warn',this.cfg); },
+  reset(){ this.t={}; this.rpm=null; this.tRpm=0; this.lowN=0; this.highN=0; this.dtcBase=null; ['hot','lowv','highv'].forEach(k=>Alarm.set(k,false)); },
+  due(k,ms){ return !(this.t[k]>Date.now()-ms); },
+  async read(p){ if(!App.supp.has(p)) return; this.t[p]=Date.now(); try{ const v=await App.readPid(p); if(v!==null) App.show(p,v); }catch(e){} },
+  async tick(){
+    if(!App.link) return;
+    if(this.due(0x05,10000)) await this.read(0x05);
+    if(this.due('rv',5000)){
+      this.t.rv=Date.now();
+      if(this.due(0x0C,4000)) await this.read(0x0C);
+      try{ const v=parseFloat(OBD.clean(await App.q('ATRV',2000))[0]); if(v>3&&v<20) this.volt(v); }catch(e){}
+    }
+    if(this.due('dtc',60000)){
+      this.t.dtc=Date.now();
+      try{ const d=OBD.pidData(await App.q('0101'),1,1); if(d) this.dtc(d[0]); }catch(e){}
+    }
+  },
+  feed(p,v){
+    this.t[p]=Date.now();
+    if(p===0x05){ const T=this.cfg.cool;
+      if(v>=T) Alarm.set('hot',true,'Motor zu heiß: '+Math.round(v)+' °C','Langsam fahren bzw. anhalten, Motor im Leerlauf abkühlen lassen. Nicht den heißen Kühler öffnen!');
+      else if(v<=T-3) Alarm.set('hot',false); }
+    if(p===0x0C){ this.rpm=v; this.tRpm=Date.now(); }
+  },
+  volt(v){
+    const running=this.rpm!==null && this.rpm>500 && Date.now()-this.tRpm<15000;
+    if(!running){ this.lowN=0; Alarm.set('lowv',false); }
+    else if(v<12.0){ if(++this.lowN>=2) Alarm.set('lowv',true,'Bordspannung niedrig: '+v.toFixed(1).replace('.',',')+' V','Die Lichtmaschine lädt nicht (Keilriemen, Lichtmaschine, Batteriekabel prüfen). Große Verbraucher abschalten.'); }
+    else if(v>=12.4){ this.lowN=0; Alarm.set('lowv',false); }
+    if(v>15.0){ if(++this.highN>=2) Alarm.set('highv',true,'Bordspannung zu hoch: '+v.toFixed(1).replace('.',',')+' V','Spannungsregler der Lichtmaschine prüfen lassen.'); }
+    else if(v<14.8){ this.highN=0; Alarm.set('highv',false); }
+  },
+  dtc(a){
+    const mil=!!(a&0x80), n=a&0x7F;
+    if(this.dtcBase===null){ this.dtcBase={mil,n}; return; }
+    if(n>this.dtcBase.n || (mil&&!this.dtcBase.mil)){
+      Alarm.set('dtc',true,mil&&!this.dtcBase.mil?'Motorkontrollleuchte ist angegangen':'Neuer Fehlercode gespeichert','Details im Reiter „Fehlerspeicher“.');
+      this.dtcBase={mil,n};
+    }
+  }
+};
+Warn.reset();
+
+const Wake={
+  lock:null,
+  ok:'wakeLock' in navigator,
+  async update(){
+    const want=Warn.cfg.wake && !!App.link && document.visibilityState==='visible';
+    if(want && !this.lock && this.ok){
+      try{ this.err=false; this.lock=await navigator.wakeLock.request('screen'); this.lock.addEventListener('release',()=>{ this.lock=null; this.stat(); }); }
+      catch(e){ this.lock=null; this.err=true; App.log('  Bildschirm-an nicht möglich: '+errText(e)); }
+    } else if(!want && this.lock){ try{ await this.lock.release(); }catch(e){} this.lock=null; }
+    this.stat();
+  },
+  stat(){ $('wakeStat').textContent= !this.ok?'(von diesem Browser nicht unterstützt)': this.lock?'· aktiv': this.err?'· vom Browser abgelehnt':''; }
+};
+document.addEventListener('visibilitychange',()=>Wake.update());
+document.addEventListener('pointerdown',()=>Sound.unlock(),{capture:true});
 
 /* ===================== UI-Verdrahtung ===================== */
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
@@ -1015,7 +1141,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
 $('bConnect').onclick=()=>App.connect(false);
 $('bRetry').onclick=async()=>{ if(!App.link) return App.connect(false); try{ const r=await App.findVehicle(); if(r) await App.afterVehicle(r); }catch(e){ App.setStat('Fehler: '+errText(e),'err'); } };
 $('bDemo').onclick=()=>App.connect(true);
-$('bDisc').onclick=()=>{ App.live=false; App.link&&App.link.close(); App.onDisconnect(); App.setStat('Nicht verbunden',''); };
+$('bDisc').onclick=()=>{ App.live=false; Alarm.set('conn',false); App.link&&App.link.close(); App.onDisconnect(); App.setStat('Nicht verbunden',''); };
 $('bRefreshInfo').onclick=()=>App.readInfo();
 $('bReadDtc').onclick=()=>App.readDtc();
 $('bClearDtc').onclick=()=>App.clearDtc();
@@ -1039,6 +1165,28 @@ $('bTripReset').onclick=()=>{ Fuel.newTrip(); $('tripRes').innerHTML='<div class
   sel.onchange=()=>{Fuel.cfg.fuel=sel.value;Fuel.saveCfg();}; $('cfgK').onchange=()=>{const v=parseFloat($('cfgK').value); if(v>=0.5&&v<=1.5){Fuel.cfg.k=v;Fuel.saveCfg();}}; $('cfgDisp').onchange=()=>{const v=parseFloat($('cfgDisp').value); if(v>=0.6&&v<=8){Fuel.cfg.disp=v;Fuel.saveCfg();}};
   $('bCal').onclick=()=>{ const t=parseFloat($('calTank').value), a=parseFloat($('calApp').value); if(!(t>0&&a>0)){ $('calRes').textContent='Bitte beide Werte eintragen.'; return; } const k=Fuel.cfg.k*t/a; if(k<0.5||k>1.5){ $('calRes').textContent='Ergebnis '+k.toFixed(3)+' ist unplausibel – bitte Werte prüfen.'; return; } Fuel.cfg.k=Math.round(k*1000)/1000; Fuel.saveCfg(); $('cfgK').value=Fuel.cfg.k; $('calRes').textContent='Neuer Korrekturfaktor: '+Fuel.cfg.k.toFixed(3).replace('.',',')+' (gespeichert).'; };
   App.tripHist(); })();
+(()=>{
+  const W=Warn.cfg;
+  $('cfgWake').checked=W.wake; $('cfgSound').checked=W.sound; $('cfgVib').checked=W.vib; $('cfgCool').value=W.cool;
+  $('cfgWake').onchange=()=>{ W.wake=$('cfgWake').checked; Warn.save(); Wake.update(); };
+  $('cfgSound').onchange=()=>{ W.sound=$('cfgSound').checked; Warn.save(); };
+  $('cfgVib').onchange=()=>{ W.vib=$('cfgVib').checked; Warn.save(); };
+  $('cfgCool').onchange=()=>{ const v=parseInt($('cfgCool').value,10); if(v>=95&&v<=120){ W.cool=v; Warn.save(); } else $('cfgCool').value=W.cool; };
+  $('bTestAlarm').onclick=()=>{ Sound.beep(); if(W.vib&&navigator.vibrate) navigator.vibrate([300,150,300]); };
+  $('alarmBar').onclick=()=>Alarm.ackAll();
+  Wake.stat();
+  // App-Installation (PWA)
+  const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+  const ios=/iPhone|iPad|iPod/.test(navigator.userAgent);
+  let ev=null;
+  window.addEventListener('beforeinstallprompt',e=>{ e.preventDefault(); ev=e; $('bInstall').style.display=''; });
+  $('bInstall').onclick=async()=>{ if(!ev) return; ev.prompt(); try{ await ev.userChoice; }catch(e){} ev=null; $('bInstall').style.display='none'; };
+  $('installNote').innerHTML= standalone ? 'Läuft als installierte App.'
+    : ios ? '<b>iPhone/iPad:</b> Eine über Safari auf den Home-Bildschirm gelegte Seite hat <b>kein Bluetooth</b>. Zum Verbinden die Seite weiterhin in <b>Bluefy</b> öffnen (dort als Lesezeichen/Favorit speichern).'
+    : '<b>Android (Chrome):</b> Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“. Die App startet dann im Vollbild und funktioniert auch ohne Internet.';
+  if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost'))
+    navigator.serviceWorker.register('sw.js').catch(e=>App.log('  Offline-Modus nicht verfügbar: '+errText(e)));
+})();
 $('bLogDl').onclick=()=>download('obd-protokoll.txt',App.logTxt,'text/plain');
 (()=>{
   const ok=!!(navigator.bluetooth);
