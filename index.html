@@ -1185,7 +1185,7 @@ $('bTripReset').onclick=()=>{ Fuel.newTrip(); $('tripRes').innerHTML='<div class
     : ios ? '<b>iPhone/iPad:</b> Eine über Safari auf den Home-Bildschirm gelegte Seite hat <b>kein Bluetooth</b>. Zum Verbinden die Seite weiterhin in <b>Bluefy</b> öffnen (dort als Lesezeichen/Favorit speichern).'
     : '<b>Android (Chrome):</b> Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“. Die App startet dann im Vollbild und funktioniert auch ohne Internet.';
   if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost'))
-    navigator.serviceWorker.register('sw.js').catch(e=>App.log('  Offline-Modus nicht verfügbar: '+errText(e)));
+    navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(e=>App.log('  Offline-Modus nicht verfügbar: '+errText(e)));
 })();
 $('bLogDl').onclick=()=>download('obd-protokoll.txt',App.logTxt,'text/plain');
 (()=>{
