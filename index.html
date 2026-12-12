@@ -95,6 +95,17 @@ canvas{width:100%;height:180px;display:block;background:#0b0e12;border-radius:9p
 .alarmbar small{display:block;font-weight:400;font-size:12.5px;opacity:.85;margin-top:2px}
 @keyframes blink{50%{background:#8a1f1f}}
 .wake{font-size:13px}
+.mlink{margin-top:6px;padding:7px 11px;font-size:14px}
+.viewer{position:fixed;inset:0;background:#000;z-index:30;display:none;flex-direction:column}
+.viewer.on{display:flex}
+.vbar{display:flex;gap:6px;align-items:center;padding:calc(8px + env(safe-area-inset-top)) 10px 8px 10px;background:#0b0e12;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.vbar .btn{padding:7px 11px;font-size:15px}
+.vbar select{background:#0b0e12;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:7px;font-size:14px;max-width:100%}
+.vscroll{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;background:#333}
+.vscroll canvas{display:block;margin:0 auto;height:auto;border:0;border-radius:0;background:#fff}
+.man{display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.man:first-child{border-top:0}
+.man .nm{flex:1;min-width:0;overflow-wrap:anywhere}
 @media (min-width:700px){.pgrid,.pgrid.r4{height:auto;min-height:0;grid-template-columns:repeat(3,1fr);grid-template-rows:none;grid-auto-rows:150px}.tile.hero{grid-column:span 1}}
 </style>
 </head>
@@ -113,6 +124,7 @@ canvas{width:100%;height:180px;display:block;background:#0b0e12;border-radius:9p
     <button data-s="bereit">Bereitschaft</button>
     <button data-s="freeze">Freeze Frame</button>
     <button data-s="sg">Steuergeräte</button>
+    <button data-s="handbuch">Handbücher</button>
     <button data-s="konsole">Konsole</button>
   </nav>
   <div id="alarmBar" class="alarmbar" style="display:none"></div>
@@ -253,6 +265,20 @@ canvas{width:100%;height:180px;display:block;background:#0b0e12;border-radius:9p
   </div>
 </section>
 
+<section id="handbuch">
+  <div class="card">
+    <h2>Werkstatthandbücher</h2>
+    <p class="muted" style="margin-top:0">Die Handbücher bleiben <b>nur auf diesem Gerät</b> und werden nirgends hochgeladen. Nach dem Auswählen sucht die App einmal alle Fehlercodes darin heraus. Bei dicken Handbüchern dauert das einige Minuten – die App dabei geöffnet lassen.</p>
+    <label class="btn pri" style="display:inline-block">Handbücher auswählen (PDF)<input type="file" id="manFile" accept="application/pdf,.pdf" multiple style="display:none"></label>
+    <div id="manList" style="margin-top:10px"></div>
+  </div>
+  <div class="card">
+    <h2>Fehlercode nachschlagen</h2>
+    <div class="row"><input type="text" id="manQ" placeholder="z. B. P0171" autocapitalize="characters" autocomplete="off" spellcheck="false"><button class="btn pri" id="manGo">Suchen</button></div>
+    <div id="manRes" style="margin-top:8px"></div>
+  </div>
+</section>
+
 <section id="konsole">
   <div class="card">
     <h2>Konsole (ELM327/STN-Befehle)</h2>
@@ -263,6 +289,18 @@ canvas{width:100%;height:180px;display:block;background:#0b0e12;border-radius:9p
 </section>
 </main>
 
+<div class="viewer" id="viewer">
+  <div class="vbar">
+    <button class="btn" id="vClose">✕</button>
+    <button class="btn" id="vPrev">◀</button>
+    <span id="vPage" class="muted" style="min-width:74px;text-align:center"></span>
+    <button class="btn" id="vNext">▶</button>
+    <button class="btn" id="vOut">−</button>
+    <button class="btn" id="vIn">+</button>
+    <select id="vHits" style="display:none"></select>
+  </div>
+  <div class="vscroll" id="vScroll"><canvas id="vCanvas"></canvas></div>
+</div>
 <div class="modal" id="chartModal"><div class="card" style="width:100%;max-width:700px"><h2 id="chartTitle">Verlauf</h2><canvas id="chart" width="1000" height="420" style="height:260px"></canvas><div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" id="chartClose">Schließen</button></div></div></div>
 <div class="modal" id="modal"><div class="card"><h2 id="mT"></h2><div id="mB" style="font-size:15px"></div><div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" id="mNo">Abbrechen</button><button class="btn red" id="mYes">Ja, löschen</button></div></div></div>
 
@@ -769,7 +807,7 @@ const App={
     }catch(e){}
     for(const [mode,label,cls] of [[3,'gespeichert',''],[7,'ausstehend','pend'],[0x0A,'permanent','perm']]){
       let list=[]; try{ list=OBD.dtcs(await this.q(hex(mode),8000),mode,this.isCan); }catch(e){}
-      for(const c of list){ total++; html+=`<div class="dtc"><span class="code ${cls}">${c}</span><div><div>${dtcText(c)}</div><div class="muted">${label}</div></div></div>`; }
+      for(const c of list){ total++; html+=`<div class="dtc"><span class="code ${cls}">${c}</span><div><div>${dtcText(c)}</div><div class="muted">${label}</div>${Manuals.link(c)}</div></div>`; }
     }
     $('dtcList').innerHTML = total? html : '<div class="note g">Keine Fehlercodes gespeichert.</div>';
   },
@@ -909,7 +947,7 @@ const App={
     let r; try{ r=await this.q('020200'); }catch(e){}
     const dd=r&&OBD.pidData(r,2,2,[0]);
     if(!dd||dd.length<2||(dd[0]===0&&dd[1]===0)){ $('freezeRes').innerHTML='<div class="note">Kein Freeze Frame gespeichert.</div>'; return; }
-    out.push(`<tr><td>Auslösender Fehler</td><td><span class="code">${OBD.dtcStr(dd[0],dd[1])}</span> ${dtcText(OBD.dtcStr(dd[0],dd[1]))}</td></tr>`);
+    out.push(`<tr><td>Auslösender Fehler</td><td><span class="code">${OBD.dtcStr(dd[0],dd[1])}</span> ${dtcText(OBD.dtcStr(dd[0],dd[1]))}${Manuals.link(OBD.dtcStr(dd[0],dd[1]))}</td></tr>`);
     for(const p of [0x04,0x05,0x06,0x07,0x0B,0x0C,0x0D,0x0E,0x0F,0x10,0x11]){
       if(!this.supp.has(p)) continue;
       try{ const d=OBD.pidData(await this.q('02'+hex(p)+'00'),2,p,[0]); if(d&&d.length>=(PIDS[p].n2||1)) out.push(`<tr><td>${PIDS[p].n}</td><td><b>${PIDS[p].f(d).toFixed(PIDS[p].dp)}</b> ${PIDS[p].u}</td></tr>`); }catch(e){}
@@ -1120,7 +1158,7 @@ const Wake={
   lock:null,
   ok:'wakeLock' in navigator,
   async update(){
-    const want=Warn.cfg.wake && !!App.link && document.visibilityState==='visible';
+    const want=Warn.cfg.wake && (!!App.link || Manuals.busy) && document.visibilityState==='visible';
     if(want && !this.lock && this.ok){
       try{ this.err=false; this.lock=await navigator.wakeLock.request('screen'); this.lock.addEventListener('release',()=>{ this.lock=null; this.stat(); }); }
       catch(e){ this.lock=null; this.err=true; App.log('  Bildschirm-an nicht möglich: '+errText(e)); }
@@ -1132,6 +1170,141 @@ const Wake={
 document.addEventListener('visibilitychange',()=>Wake.update());
 document.addEventListener('pointerdown',()=>Sound.unlock(),{capture:true});
 
+
+/* ===================== Werkstatthandbücher (bleiben nur auf diesem Gerät) ===================== */
+const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const Manuals={
+  db:null, metas:[], idx:{}, busy:false, lib:null, doc:null, docId:null, page:1, zoom:1, hits:[],
+  open(){
+    if(this.db) return Promise.resolve(this.db);
+    return new Promise((res,rej)=>{ const r=indexedDB.open('obd_manuals',1);
+      r.onupgradeneeded=()=>{ r.result.createObjectStore('files',{keyPath:'id'}); r.result.createObjectStore('meta',{keyPath:'id'}); };
+      r.onsuccess=()=>{ this.db=r.result; res(this.db); }; r.onerror=()=>rej(r.error); });
+  },
+  async req(store,mode,f){ const d=await this.open(); return new Promise((res,rej)=>{ const t=d.transaction(store,mode); const r=f(t.objectStore(store)); t.oncomplete=()=>res(r?r.result:undefined); t.onerror=t.onabort=()=>rej(t.error||new Error('Speicherfehler')); }); },
+  async load(){
+    try{ this.metas=(await this.req('meta','readonly',s=>s.getAll()))||[]; }catch(e){ this.metas=[]; }
+    this.build(); this.render();
+  },
+  build(){
+    const I={};
+    for(const m of this.metas) for(const c in m.hits) for(const h of m.hits[c]) (I[c]||(I[c]=[])).push({id:m.id,name:m.name,p:h[0],s:h[1]});
+    for(const c in I) I[c].sort((a,b)=>b.s-a.s||a.p-b.p);
+    this.idx=I;
+  },
+  link(code){
+    if(!this.metas.length) return '';
+    const h=this.idx[code];
+    return h? `<div><button class="btn mlink" data-code="${code}">📖 Reparaturanleitung${h.length>1?' ('+h.length+' Stellen)':''}</button></div>`
+            : '<div class="muted" style="font-size:13px">nicht in den Handbüchern gefunden</div>';
+  },
+  async pdf(id){   // liest die Datei stückweise vom Gerät statt alles auf einmal in den Speicher
+    const lib=await this.loadLib();
+    const rec=await this.req('files','readonly',s=>s.get(id)); if(!rec) throw new Error('Datei fehlt');
+    const b=rec.blob, t=new lib.PDFDataRangeTransport(b.size,null);
+    t.requestDataRange=(a,z)=>{ b.slice(a,z).arrayBuffer().then(buf=>t.onDataRange(a,new Uint8Array(buf))); };
+    return lib.getDocument({range:t,length:b.size,rangeChunkSize:262144,disableAutoFetch:true,disableStream:true}).promise;
+  },
+  loadLib(){
+    if(this.lib) return this.lib;
+    this.lib=new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=PDFJS+'pdf.min.js';
+      s.onload=()=>{ pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.js'; res(pdfjsLib); };
+      s.onerror=()=>{ this.lib=null; rej(new Error('PDF-Programm konnte nicht geladen werden – einmal mit Internet öffnen.')); };
+      document.head.appendChild(s); });
+    return this.lib;
+  },
+  async add(files){
+    for(const f of files){
+      if(!/\.pdf$/i.test(f.name) && f.type!=='application/pdf') continue;
+      const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+      const m={id,name:f.name,size:f.size,pages:0,next:1,done:false,hits:{}};
+      try{ await this.req('files','readwrite',s=>s.put({id,blob:f})); await this.req('meta','readwrite',s=>s.put(m)); }
+      catch(e){ this.msg('„'+esc(f.name)+'“ konnte nicht gespeichert werden (zu wenig Speicher auf dem Gerät?).',true); continue; }
+      this.metas.push(m); this.render();
+    }
+    this.scanAll();
+  },
+  async scanAll(){
+    if(this.busy) return;
+    this.busy=true; Wake.update();
+    try{ for(const m of this.metas) if(!m.done) await this.scan(m); }
+    finally{ this.busy=false; Wake.update(); this.render(); }
+  },
+  async scan(m){
+    let doc;
+    try{
+      doc=await this.pdf(m.id);
+      m.pages=doc.numPages;
+      const re=/(^|[^A-Z0-9])([PBCU][0-3][0-9A-F]{3})(?![0-9A-F])/g;
+      for(let p=m.next;p<=doc.numPages;p++){
+        const pg=await doc.getPage(p); const tc=await pg.getTextContent(); pg.cleanup();
+        const txt=tc.items.map(i=>i.str).join(' ').toUpperCase();
+        const found={}; let r; re.lastIndex=0;
+        while((r=re.exec(txt))){ const c=r[2], at=r.index+r[1].length;
+          const sc=/DTC\s*$/.test(txt.slice(Math.max(0,at-8),at))?2:1; found[c]=Math.max(found[c]||0,sc); }
+        const many=Object.keys(found).length>12;   // Übersichtstabellen nach hinten sortieren
+        for(const c in found){ const L=m.hits[c]||(m.hits[c]=[]); if(L.length<20) L.push([p,many?0:found[c]]); }
+        m.next=p+1;
+        if(p%20===0||p===doc.numPages){ this.progress(m,p); await this.req('meta','readwrite',s=>s.put(m)); }
+      }
+      m.done=true; await this.req('meta','readwrite',s=>s.put(m));
+    }catch(e){ m.err=errText(e); this.msg('„'+esc(m.name)+'“: '+esc(m.err),true); }
+    finally{ if(doc) doc.destroy(); this.build(); this.render(); }
+  },
+  progress(m,p){ const el=$('mp_'+m.id); if(el) el.textContent='wird durchsucht … Seite '+p+' von '+m.pages; },
+  msg(t,bad){ $('manRes').innerHTML=`<div class="note ${bad?'b':''}">${t}</div>`; },
+  render(){
+    const el=$('manList');
+    if(!this.metas.length){ el.innerHTML='<div class="muted">Noch keine Handbücher ausgewählt.</div>'; return; }
+    const mb=b=>(b/1048576).toFixed(0)+' MB';
+    el.innerHTML=this.metas.map(m=>`<div class="man"><div class="nm"><b>${esc(m.name)}</b><div class="muted" id="mp_${m.id}">${
+      m.done? m.pages+' Seiten · '+Object.keys(m.hits).length+' Fehlercodes gefunden · '+mb(m.size)
+      : this.busy? 'wartet bzw. wird durchsucht …' : 'Durchsuchen unterbrochen'+(m.next>1?' bei Seite '+m.next:'')}</div></div>${
+      !m.done&&!this.busy?`<button class="btn" data-resume="${m.id}">Fortsetzen</button>`:''}<button class="btn" data-open="${m.id}">Öffnen</button><button class="btn red" data-del="${m.id}">✕</button></div>`).join('');
+  },
+  async del(id){
+    const m=this.metas.find(x=>x.id===id); if(!m||this.busy) return;
+    if(!confirm('„'+m.name+'“ von diesem Gerät entfernen?')) return;
+    await this.req('files','readwrite',s=>s.delete(id)); await this.req('meta','readwrite',s=>s.delete(id));
+    this.metas=this.metas.filter(x=>x.id!==id); if(this.docId===id){ this.doc&&this.doc.destroy(); this.doc=null; this.docId=null; }
+    this.build(); this.render();
+  },
+  search(q){
+    const c=q.trim().toUpperCase().replace(/\s/g,'');
+    if(!/^[PBCU][0-3][0-9A-F]{3}$/.test(c)){ this.msg('Bitte einen Fehlercode wie P0171 eingeben.'); return; }
+    if(!this.metas.length){ this.msg('Zuerst oben die Handbücher auswählen.'); return; }
+    const h=this.idx[c];
+    $('manRes').innerHTML=`<div class="dtc"><span class="code">${c}</span><div><div>${dtcText(c)}</div>${h?this.link(c):'<div class="muted">In den Handbüchern nicht gefunden.</div>'}</div></div>`;
+  },
+  show(code){
+    this.hits=this.idx[code]||[]; if(!this.hits.length) return;
+    const sel=$('vHits');
+    sel.innerHTML=this.hits.map((h,i)=>`<option value="${i}">${code}: ${esc(h.name.replace(/\.pdf$/i,''))} S. ${h.p}${h.s===0?' (Übersicht)':''}</option>`).join('');
+    sel.style.display=this.hits.length>1?'':'none';
+    this.view(this.hits[0].id,this.hits[0].p);
+  },
+  async view(id,page){
+    $('viewer').classList.add('on'); $('vPage').textContent='lädt …';
+    try{
+      if(this.docId!==id){
+        if(this.doc) this.doc.destroy();
+        this.doc=null; this.doc=await this.pdf(id); this.docId=id;
+      }
+      this.page=Math.max(1,Math.min(page,this.doc.numPages)); await this.draw();
+    }catch(e){ $('vPage').textContent='Fehler'; alert('Handbuch kann nicht geöffnet werden: '+errText(e)); }
+  },
+  async draw(){
+    const pg=await this.doc.getPage(this.page), box=$('vScroll'), cv=$('vCanvas');
+    const w=box.clientWidth*this.zoom, v0=pg.getViewport({scale:1}), dpr=Math.min(window.devicePixelRatio||1,2);
+    const vp=pg.getViewport({scale:w/v0.width*dpr});
+    cv.width=vp.width; cv.height=vp.height; cv.style.width=w+'px';
+    await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
+    $('vPage').textContent=this.page+' / '+this.doc.numPages; box.scrollTop=0;
+  },
+  step(d){ if(this.doc){ this.page=Math.max(1,Math.min(this.doc.numPages,this.page+d)); this.draw(); } },
+  zoomBy(f){ if(this.doc){ this.zoom=Math.max(1,Math.min(4,this.zoom*f)); this.draw(); } }
+};
 /* ===================== UI-Verdrahtung ===================== */
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('act',x===b));
@@ -1186,6 +1359,21 @@ $('bTripReset').onclick=()=>{ Fuel.newTrip(); $('tripRes').innerHTML='<div class
     : '<b>Android (Chrome):</b> Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“. Die App startet dann im Vollbild und funktioniert auch ohne Internet.';
   if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost'))
     navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(e=>App.log('  Offline-Modus nicht verfügbar: '+errText(e)));
+})();
+(()=>{
+  $('manFile').onchange=e=>{ const f=[...e.target.files]; e.target.value=''; if(f.length) Manuals.add(f); };
+  $('manList').onclick=e=>{ const b=e.target.closest('button'); if(!b) return;
+    if(b.dataset.del) Manuals.del(b.dataset.del);
+    if(b.dataset.open){ $('vHits').style.display='none'; Manuals.view(b.dataset.open,1); }
+    if(b.dataset.resume) Manuals.scanAll(); };
+  const go=()=>Manuals.search($('manQ').value);
+  $('manGo').onclick=go; $('manQ').addEventListener('keydown',e=>{ if(e.key==='Enter') go(); });
+  document.addEventListener('click',e=>{ const b=e.target.closest('[data-code]'); if(b) Manuals.show(b.dataset.code); });
+  $('vClose').onclick=()=>$('viewer').classList.remove('on');
+  $('vPrev').onclick=()=>Manuals.step(-1); $('vNext').onclick=()=>Manuals.step(1);
+  $('vIn').onclick=()=>Manuals.zoomBy(1.4); $('vOut').onclick=()=>Manuals.zoomBy(1/1.4);
+  $('vHits').onchange=()=>{ const h=Manuals.hits[+$('vHits').value]; if(h) Manuals.view(h.id,h.p); };
+  if(window.indexedDB) Manuals.load(); else $('manList').innerHTML='<div class="note b">Dieser Browser kann keine Dateien speichern.</div>';
 })();
 $('bLogDl').onclick=()=>download('obd-protokoll.txt',App.logTxt,'text/plain');
 (()=>{
