@@ -1,12 +1,19 @@
 // Offline-Unterstützung.
 // Die Seite selbst wird immer zuerst aus dem Netz geholt, damit Updates sofort ankommen.
 // Nur ohne Netz (oder wenn es länger als 4 s dauert) wird die gespeicherte Version verwendet.
-const CACHE='obd-v2';
+const CACHE='obd-v3';
 const FILES=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./icon-maskable-512.png','./apple-touch-icon.png'];
 self.addEventListener('install',e=>{ e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())); });
 self.addEventListener('activate',e=>{ e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())); });
 self.addEventListener('fetch',e=>{
-  const r=e.request; if(r.method!=='GET' || new URL(r.url).origin!==location.origin) return;
+  const r=e.request; if(r.method!=='GET') return;
+  const u=new URL(r.url);
+  if(u.origin==='https://cdnjs.cloudflare.com' && u.pathname.startsWith('/ajax/libs/pdf.js/')){
+    // PDF-Programm für die Handbücher: einmal laden, dann offline aus dem Speicher
+    e.respondWith(caches.open(CACHE).then(async c=>(await c.match(r)) || fetch(r).then(res=>{ if(res.ok) c.put(r,res.clone()); return res; })));
+    return;
+  }
+  if(u.origin!==location.origin) return;
   if(r.mode==='navigate'){
     // Netz zuerst, am HTTP-Cache des Browsers vorbei
     e.respondWith(caches.open(CACHE).then(async c=>{
